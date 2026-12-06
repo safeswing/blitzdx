@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#005974">
+  <title>BlitzDX</title>
+  <style>
+    :root {
+      --accent: #005974;
+      --accent-dark: #014860;
+      --accent-light: #e6f1f4;
+      --window-bg: #f0f0f0;
+      --panel-bg: #ffffff;
+      --line: #b8b8b8;
+      --text: #202020;
+      --muted: #626262;
+      --green: #17823b;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #d8d8d8;
+      color: var(--text);
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .window {
+      width: min(1040px, calc(100% - 36px));
+      margin: 34px auto;
+      background: var(--window-bg);
+      border: 1px solid #777;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, .19);
+    }
+
+    .titlebar {
+      min-height: 42px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 7px 10px 7px 13px;
+      color: #fff;
+      background: linear-gradient(90deg, var(--accent-dark), var(--accent));
+      border-bottom: 1px solid #003c50;
+    }
+
+    .app-name {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: .1px;
+    }
+
+    .app-icon {
+      width: 21px;
+      height: 21px;
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(255,255,255,.65);
+      background: rgba(255,255,255,.13);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .menubar {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 4px 8px;
+      background: #f5f5f5;
+      border-bottom: 1px solid #c5c5c5;
+      color: #333;
+      font-size: 13px;
+    }
+
+    .menu-item {
+      padding: 3px 10px;
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .menu-item:hover,
+    .menu-item:focus-visible {
+      background: var(--accent-light);
+      outline: 1px solid #9bbdc7;
+    }
+
+    .toolbar {
+      min-height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 7px 14px;
+      background: #ededed;
+      border-bottom: 1px solid #c4c4c4;
+    }
+
+    .toolbar-caption {
+      color: #555;
+      font-size: 12px;
+    }
+
+    .button {
+      min-height: 29px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 4px 15px;
+      border: 1px solid #888;
+      border-radius: 2px;
+      background: linear-gradient(#fff, #e8e8e8);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.9);
+      color: #222;
+      font: inherit;
+      font-size: 13px;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .button:hover:not([aria-disabled="true"]) {
+      border-color: var(--accent);
+      background: linear-gradient(#fff, #e2f0f3);
+    }
+
+    .button:focus-visible,
+    a:focus-visible {
+      outline: 2px solid #1684a3;
+      outline-offset: 2px;
+    }
+
+    .button-primary {
+      border-color: #00465c;
+      background: linear-gradient(#08718e, var(--accent));
+      color: #fff;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.2);
+    }
+
+    .button-primary:hover {
+      background: linear-gradient(#0b7b99, #006783);
+      color: #fff;
+    }
+
+    .button-disabled {
+      border-color: #c5c5c5;
+      background: #e9e9e9;
+      box-shadow: none;
+      color: #999;
+      cursor: not-allowed;
+    }
+
+    main { padding: 22px; }
+
+    .page-heading {
+      margin: 0 0 4px;
+      color: var(--accent-dark);
+      font-size: 25px;
+      font-weight: 600;
+      letter-spacing: -.35px;
+    }
+
+    .page-subtitle {
+      margin: 0 0 21px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .group-box {
+      position: relative;
+      margin: 0 0 19px;
+      padding: 20px 17px 17px;
+      border: 1px solid var(--line);
+      background: var(--panel-bg);
+      box-shadow: inset 0 1px 0 #fff;
+    }
+
+    .group-title {
+      position: absolute;
+      top: -11px;
+      left: 12px;
+      padding: 0 7px;
+      background: var(--window-bg);
+      color: var(--accent-dark);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .about-copy {
+      max-width: 820px;
+      margin: 0;
+      color: #333;
+      font-size: 14px;
+    }
+
+    .about-copy + .about-copy { margin-top: 10px; }
+
+    .version-card {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 20px;
+      padding: 16px;
+      border: 1px solid #c7c7c7;
+      background: #fbfbfb;
+    }
+
+    .release-badges {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin-top: 11px;
+    }
+
+    .release-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: #777;
+      font-size: 12px;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #a2a2a2;
+    }
+
+    .stable-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--green);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .stable-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+    }
+
+    /* CSS-only download popup. The top Download menu item targets this panel. */
+    .download-modal {
+      position: fixed;
+      z-index: 10;
+      inset: 0;
+      display: none;
+      place-items: center;
+      padding: 18px;
+    }
+
+    .download-modal:target { display: grid; }
+
+    .modal-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, .42);
+    }
+
+    .modal-panel {
+      position: relative;
+      z-index: 1;
+      width: min(610px, 100%);
+      border: 1px solid #777;
+      background: var(--window-bg);
+      box-shadow: 0 12px 38px rgba(0, 0, 0, .3);
+    }
+
+    .modal-titlebar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 38px;
+      padding: 7px 12px;
+      border-bottom: 1px solid #003c50;
+      background: linear-gradient(90deg, var(--accent-dark), var(--accent));
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .modal-content { padding: 20px; }
+
+    .modal-content .group-title {
+      position: static;
+      margin: 0 0 12px;
+      padding: 0;
+      background: transparent;
+      font-size: 15px;
+    }
+
+    .modal-close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 27px;
+      padding: 3px 11px;
+      border: 1px solid rgba(255,255,255,.65);
+      border-radius: 2px;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 400;
+      text-decoration: none;
+    }
+
+    .modal-close:hover {
+      background: rgba(255,255,255,.15);
+    }
+
+    .version-kicker {
+      margin: 0 0 3px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .7px;
+      text-transform: uppercase;
+    }
+
+    .version-title {
+      margin: 0;
+      color: #222;
+      font-size: 21px;
+      font-weight: 600;
+    }
+
+    .version-description {
+      margin: 3px 0 0;
+      color: #555;
+      font-size: 13px;
+    }
+
+    .download-area {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+    }
+
+    .download-note {
+      color: #888;
+      font-size: 11px;
+    }
+
+    .statusbar {
+      min-height: 31px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 5px 11px;
+      border-top: 1px solid #c5c5c5;
+      background: #ededed;
+      color: #555;
+      font-size: 12px;
+    }
+
+    @media (max-width: 620px) {
+      .window {
+        width: calc(100% - 16px);
+        margin: 8px auto;
+      }
+      main { padding: 18px 13px; }
+      .version-card { grid-template-columns: 1fr; }
+      .download-area { align-items: flex-start; }
+      .toolbar-caption { display: none; }
+      .statusbar { align-items: flex-start; flex-direction: column; gap: 2px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="window">
+    <header class="titlebar">
+      <div class="app-name">
+        <span class="app-icon" aria-hidden="true">B</span>
+        <span>BlitzDX</span>
+      </div>
+    </header>
+
+    <nav class="menubar" aria-label="Main navigation">
+      <a class="menu-item" href="#about">About</a>
+      <a class="menu-item" href="#download">Download</a>
+    </nav>
+
+    <div class="toolbar">
+      <span class="toolbar-caption">BlitzDX information</span>
+    </div>
+
+    <main>
+      <h1 class="page-heading">About BlitzDX</h1>
+      <p class="page-subtitle">A modern Windows-focused continuation of the Blitz3D experience.</p>
+
+      <section class="group-box" id="about" aria-labelledby="about-title">
+        <h2 class="group-title" id="about-title">About BlitzDX</h2>
+        <p class="about-copy">
+          BlitzDX is a Windows-focused fork of Blitz3D, created to keep the familiar
+          BlitzBasic and Blitz3D development experience while moving the graphics
+          technology forward.
+        </p>
+        <p class="about-copy">
+          The project develops a dedicated DirectX 12 renderer alongside the original
+          DirectX 7 backend, which remains available as the legacy option. The goal is
+          to bring a modern rendering path to Blitz3D without throwing away the classic
+          foundation that made it useful in the first place.
+        </p>
+ <p class="about-copy">
+        Adds PBR, Post processing, Visual Editor(s) (Any thing claimed may not be in latest version)  
+        </p>
+      </section>
+
+    </main>
+
+    <footer class="statusbar">
+      <span>BlitzDX&nbsp; | &nbsp;Release information</span>
+    </footer>
+  </div>
+
+  <section class="download-modal" id="download" role="dialog" aria-modal="true" aria-labelledby="download-title">
+    <a class="modal-backdrop" href="#" aria-label="Close downloads"></a>
+    <div class="modal-panel">
+      <header class="modal-titlebar">
+        <span>BlitzDX Downloads</span>
+        <a class="modal-close" href="#">Close</a>
+      </header>
+      <div class="modal-content">
+        <h2 class="group-title" id="download-title">Available Releases</h2>
+        <article class="version-card">
+          <div>
+            <p class="version-kicker">Latest release</p>
+            <h3 class="version-title">BlitzDX v26.1</h3>
+            <p class="version-description">First version of BlitzDX! (Open Source)</p>
+            <div class="release-badges">
+              <span class="stable-label"><span class="stable-dot" aria-hidden="true"></span>Most Stable</span>
+              <span class="release-status"><span class="status-dot" aria-hidden="true"></span>Download not available yet</span>
+            </div>
+          </div>
+          <div class="download-area">
+            <button class="button button-disabled" type="button" disabled aria-disabled="true">Download</button>
+            <span class="download-note">Currently unavailable</span>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+</body>
+</html>
