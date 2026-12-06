@@ -1,0 +1,10 @@
+Debug
+Release
+_release
+blitzide.prefs
+*.exe
+*.dll
+*.pdb
+*.ilk
+.vs
+*/objs/*
