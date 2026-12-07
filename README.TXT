@@ -33,19 +33,7 @@ revenue cuts, subject to the following conditions:
    or service.
 2. Credit Required: You must include the Required Notice above in your application's 
    credits screen, documentation, or about section.
-3. High-Revenue Commercial Tier (Effective January 1, 2035): Until December 31, 
-   2034, there are no revenue caps or paid-tier requirements. Starting January 1, 
-   2035, if a Compiled Application generates more than $1,500,000 USD in gross 
-   revenue within any rolling 2-year period, the developer or publisher must 
-   maintain an active commercial subscription for the Paid Version of BlitzDX—priced 
-   at $1,999 USD per year—for as long as they continue distributing or selling that 
-   Compiled Application.
-4. Compliance & License Revocation: Any attempt to bypass, circumvent, or ignore 
-   these conditions—including failing to upgrade to the Paid Version upon crossing 
-   the revenue threshold—immediately terminates this exception and your license to 
-   distribute the Compiled Application, and Safeswing reserves the right to issue 
-   formal takedown requests across storefronts and distribution platforms.
-
+(No royalties, or Paid License. anything that refers to this in official page is probably outdated)
 
 
 
