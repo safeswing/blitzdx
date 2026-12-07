@@ -1,11 +1,13 @@
-# BlitzDX
+## BlitzDX
 
 BlitzDX source release (based on Blitz3D by Blitz Research).
 
 ## Requirements
 * Visual Studio Community 2022–2026 with **"Desktop development with C++"**, **"MFC and ATL support"**, and *(optional)* **"ASP.NET and web development"**.
+*(Hyper specifically i used v14.51 MFC/ATL Tools, and v145 build tools/similar)*
 
-*(Looking for the original Blitz3D? Grab the prebuilt version from https://blitzresearch.itch.io/)*
+
+*(Looking for the original Blitz3D? Grab the prebuilt version from Releases Github or the Live website)*
 
 ## Steps to Build
 1. Open `blitz3dx.sln` in Visual Studio 2026.
