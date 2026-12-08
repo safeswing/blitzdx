@@ -90,6 +90,7 @@ private:
 	bool exit_flag;
 
 	void insertRecent( const string &f );
+	void applyNavigatorToolbarStyle();
 	void newed( const string &t );
 	bool open( const string &f );
 	bool close( int n );

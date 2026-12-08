@@ -107,6 +107,28 @@ enum{
 	TAB_INVALID,TAB_EDITOR,TAB_HTMLHELP,TAB_DEBUGLOG
 };
 
+static HBITMAP gxIdeToolbarBitmap=0;
+static SIZE gxIdeToolbarImageSize={0,0};
+static SIZE gxIdeToolbarButtonSize={0,0};
+
+static const char *gxNavigatorButtonText(UINT command){
+	switch(command){
+	case ID_NEW: return "New";
+	case ID_OPEN: return "Open";
+	case ID_SAVE: return "Save";
+	case ID_CLOSE: return "Close";
+	case ID_CUT: return "Cut";
+	case ID_COPY: return "Copy";
+	case ID_PASTE: return "Paste";
+	case ID_FIND: return "Find";
+	case ID_EXECUTE: return "Run";
+	case ID_HOME: return "Home";
+	case ID_BACK: return "Back";
+	case ID_FORWARD: return "Forward";
+	default: return "";
+	}
+}
+
 static string getFile( const string &f ){
 	int n;
 	string t=f;
@@ -330,8 +352,6 @@ MainFrame::MainFrame():exit_flag(false){
 int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 	CFrameWnd::OnCreate( lpCreateStruct );
 
-	static HBITMAP toolbmp;
-	static SIZE imgsz,butsz;
 	static UINT toolbuts[]={ 
 		ID_NEW,ID_OPEN,ID_SAVE,ID_CLOSE,ID_SEPARATOR,
 		ID_CUT,ID_COPY,ID_PASTE,ID_SEPARATOR,
@@ -340,24 +360,24 @@ int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 		ID_HOME,ID_BACK,ID_FORWARD };
 	static int toolcnt=sizeof(toolbuts)/sizeof(UINT);
 
-	if( !toolbmp ){
+	if( !gxIdeToolbarBitmap ){
 		BITMAP bm;
 		string t=prefs.homeDir+"/cfg/ide_toolbar.bmp";
-		toolbmp=(HBITMAP)LoadImage( 0,t.c_str(),IMAGE_BITMAP,0,0,LR_LOADFROMFILE|LR_LOADMAP3DCOLORS );
-		if( !toolbmp ){
+		gxIdeToolbarBitmap=(HBITMAP)LoadImage( 0,t.c_str(),IMAGE_BITMAP,0,0,LR_LOADFROMFILE|LR_LOADMAP3DCOLORS );
+		if( !gxIdeToolbarBitmap ){
 			AfxMessageBox( "toolbar bitmap failed to load!" );
 			ExitProcess(0);
 		}
-		GetObject( toolbmp,sizeof(bm),&bm );
+		GetObject( gxIdeToolbarBitmap,sizeof(bm),&bm );
 		int n=0;
 		for( int k=0;k<toolcnt;++k ) if( toolbuts[k]!=ID_SEPARATOR ) ++n;
-		imgsz.cx=bm.bmWidth/n;imgsz.cy=bm.bmHeight;
-		butsz.cx=imgsz.cx+7;butsz.cy=imgsz.cy+6;
+		gxIdeToolbarImageSize.cx=bm.bmWidth/n;gxIdeToolbarImageSize.cy=bm.bmHeight;
+		gxIdeToolbarButtonSize.cx=gxIdeToolbarImageSize.cx+7;
+		gxIdeToolbarButtonSize.cy=gxIdeToolbarImageSize.cy+6;
 	}
 	toolBar.CreateEx( this,TBSTYLE_FLAT,WS_CHILD|WS_VISIBLE|CBRS_TOP|CBRS_TOOLTIPS );
-	toolBar.SetBitmap( toolbmp );
-	toolBar.SetSizes( butsz,imgsz );
 	toolBar.SetButtons( toolbuts,toolcnt );
+	applyNavigatorToolbarStyle();
 
 	int style;
 	style=WS_CHILD|WS_VISIBLE|CBRS_ALIGN_BOTTOM;
@@ -742,6 +762,32 @@ void MainFrame::fileRecent( UINT id ){
 	open( prefs.recentFiles[id] );
 }
 
+void MainFrame::applyNavigatorToolbarStyle(){
+	if(!::IsWindow(toolBar.GetSafeHwnd())) return;
+	CToolBarCtrl &control=toolBar.GetToolBarCtrl();
+	if(prefs.navigatorUseIcons){
+		control.ModifyStyle(TBSTYLE_LIST,0);
+		if(gxIdeToolbarBitmap) toolBar.SetBitmap(gxIdeToolbarBitmap);
+		toolBar.SetSizes(gxIdeToolbarButtonSize,gxIdeToolbarImageSize);
+	}else{
+		control.ModifyStyle(0,TBSTYLE_LIST);
+	}
+	int imageIndex=0;
+	for(int index=0;index<toolBar.GetCount();++index){
+		UINT command=toolBar.GetItemID(index);
+		if(command==ID_SEPARATOR) continue;
+		if(prefs.navigatorUseIcons){
+			toolBar.SetButtonInfo(index,command,TBBS_BUTTON,imageIndex++);
+			toolBar.SetButtonText(index,"");
+		}else{
+			toolBar.SetButtonInfo(index,command,TBBS_BUTTON|TBBS_AUTOSIZE,-1);
+			toolBar.SetButtonText(index,gxNavigatorButtonText(command));
+		}
+	}
+	if(!prefs.navigatorUseIcons) toolBar.GetToolBarCtrl().SendMessage(TB_AUTOSIZE);
+	toolBar.Invalidate();
+}
+
 void MainFrame::editCut(){
 	if( Editor *e=getEditor() ) e->cut();
 }
@@ -873,22 +919,36 @@ END_MESSAGE_MAP()
 void MainFrame::settingsBlitzIDE(){
 	bool requestedAssociation=prefs.registerBBFileAssociation;
 	bool requestedDirectSave=prefs.saveDirectToBB;
+	bool requestedProfiling=prefs.debuggerProfilingEnabled;
+	bool requestedNavigatorIcons=prefs.navigatorUseIcons;
+	bool navigatorStyleChanged=false;
 	if(!ShowBlitzIDEOptions(this,prefs.registerBBFileAssociation,
-	                         prefs.saveDirectToBB,requestedAssociation,
-	                         requestedDirectSave)) return;
+	                         prefs.saveDirectToBB,prefs.debuggerProfilingEnabled,
+	                         prefs.navigatorUseIcons,requestedAssociation,
+	                         requestedDirectSave,requestedProfiling,
+	                         requestedNavigatorIcons)) return;
 
-	string errorMessage;
-	bool registryOK=requestedAssociation ?
-		BBRegisterDX::Register(&errorMessage) :
-		BBRegisterDX::Unregister(&errorMessage);
-	if(!registryOK){
-		string message="BlitzDX could not update the Windows .bb file association.\n\n"+errorMessage;
-		AfxMessageBox(message.c_str(),MB_ICONWARNING|MB_OK);
-		return;
+	if(requestedAssociation!=prefs.registerBBFileAssociation){
+		string errorMessage;
+		bool registryOK=requestedAssociation ?
+			BBRegisterDX::Register(&errorMessage) :
+			BBRegisterDX::Unregister(&errorMessage);
+		if(!registryOK){
+			string message="BlitzDX could not update the Windows .bb file association.\n\n"+errorMessage;
+			AfxMessageBox(message.c_str(),MB_ICONWARNING|MB_OK);
+			return;
+		}
 	}
 
 	prefs.registerBBFileAssociation=requestedAssociation;
 	prefs.saveDirectToBB=requestedDirectSave;
+	prefs.debuggerProfilingEnabled=requestedProfiling;
+	navigatorStyleChanged=(prefs.navigatorUseIcons!=requestedNavigatorIcons);
+	prefs.navigatorUseIcons=requestedNavigatorIcons;
+	if(navigatorStyleChanged){
+		applyNavigatorToolbarStyle();
+		RecalcLayout();
+	}
 	prefs.close();
 }
 
@@ -922,7 +982,8 @@ void MainFrame::settingsChangeRenderer(){
 // CreateProcess with a null environment block inherits the current process environment.
 class RendererEnvironmentScope{
 public:
-	explicit RendererEnvironmentScope( const string &renderer ):hadPrevious(false){
+	explicit RendererEnvironmentScope( const string &renderer,bool enableProfiling ):
+		hadPrevious(false),hadPreviousProfiling(false){
 		DWORD required=GetEnvironmentVariableA( "BLITZDX_RENDERER",0,0 );
 		if( required ){
 			vector<char> buffer( required );
@@ -933,22 +994,36 @@ public:
 			}
 		}
 		SetEnvironmentVariableA( "BLITZDX_RENDERER",renderer=="directx12" ? "directx12" : "directx7" );
+		required=GetEnvironmentVariableA( "BLITZDX_ENABLE_PROFILING",0,0 );
+		if( required ){
+			vector<char> buffer( required );
+			DWORD copied=GetEnvironmentVariableA( "BLITZDX_ENABLE_PROFILING",&buffer[0],(DWORD)buffer.size() );
+			if( copied && copied<buffer.size() ){
+				previousProfilingValue.assign( &buffer[0],copied );
+				hadPreviousProfiling=true;
+			}
+		}
+		SetEnvironmentVariableA( "BLITZDX_ENABLE_PROFILING",enableProfiling ? "1" : "0" );
 	}
 
 	~RendererEnvironmentScope(){
 		SetEnvironmentVariableA( "BLITZDX_RENDERER",hadPrevious ? previousValue.c_str() : 0 );
+		SetEnvironmentVariableA( "BLITZDX_ENABLE_PROFILING",
+			hadPreviousProfiling ? previousProfilingValue.c_str() : 0 );
 	}
 
 private:
 	bool hadPrevious;
 	string previousValue;
+	bool hadPreviousProfiling;
+	string previousProfilingValue;
 	RendererEnvironmentScope( const RendererEnvironmentScope & );
 	RendererEnvironmentScope &operator=( const RendererEnvironmentScope & );
 };
 
 void MainFrame::compile( const string &cmd ){
 
-	RendererEnvironmentScope rendererEnvironment( prefs.renderer );
+	RendererEnvironmentScope rendererEnvironment( prefs.renderer,prefs.debuggerProfilingEnabled );
 	CDialog compiling;
 	compiling.Create( IDD_COMPILING,this );
 

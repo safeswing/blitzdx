@@ -6,6 +6,7 @@
 #include "funclist.h"
 
 class Editor;
+class FindReplaceDialog;
 
 class EditorListener{
 public:
@@ -29,6 +30,12 @@ public:
 	void replace();
 	bool canFind();
 	bool findNext( bool wrap );
+	bool performFind( const string &text,bool matchCase,bool wholeWord,bool pointCursor,bool wrap );
+	bool performReplaceNext( const string &text,const string &replacement,
+	                         bool matchCase,bool wholeWord,bool pointCursor );
+	void findDialogClosed( FindReplaceDialog *dialog );
+	string getFindText()const{ return findTextBuffer; }
+	string getReplaceText()const{ return replaceTextBuffer; }
 	void print();
 	void hilight( int pos );
 	void selectAll();
@@ -63,17 +70,19 @@ DECLARE_MESSAGE_MAP()
 	afx_msg void en_selchange( NMHDR *nmhdr,LRESULT *result );
 	afx_msg void en_protected( NMHDR *nmhdr,LRESULT *result );
 	afx_msg void en_msgfilter( NMHDR *nmhdr,LRESULT *result );
-	afx_msg LRESULT onFind( WPARAM w,LPARAM l );
 
 private:
 	EditorListener *listener;
 
 	string name;
-	bool findOnly,found;
-	CFindReplaceDialog *finder;
-	char findBuff[256],replaceBuff[256];
+	FindReplaceDialog *finder;
+	string findTextBuffer,replaceTextBuffer;
 	long selStart,selEnd;
 	int findFlags,d_c;
+	long findPosition;
+	bool findPositionValid,findPointCursor;
+	long lastObservedSelectionStart,lastObservedSelectionEnd;
+	bool observedSelectionValid;
 
 	//formatting
 	bool fmtBusy;
@@ -101,7 +110,7 @@ private:
 	void fixFmt( bool fmt );
 	void getSel(){ editCtrl.GetSel( selStart,selEnd ); }
 	void setSel(){ editCtrl.SetSel( selStart,selEnd ); }
-	void endFind();
+	bool locateNext( const string &text,int flags,bool wrap,long &matchStart,long &matchEnd );
 	void setFormat( int from,int to,int color,const string &s="" );
 	void formatLine( int line );
 	void caret();

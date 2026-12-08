@@ -44,6 +44,12 @@ public:
 	// When true, saves write directly to .bb without creating .bb_bak backups.
 	// Defaults to false to preserve the existing backup behavior.
 	bool saveDirectToBB;
+	// Include CPU/GPU timing reports in the debugger log when enabled.
+	bool debuggerProfilingEnabled;
+	// Show image-only toolbar buttons in the IDE navigator when enabled.
+	bool navigatorUseIcons;
+	// Preserve unrecognized preference lines for forward compatibility.
+	vector<string> extraPrefsLines;
 
 	void open();
 	void close();

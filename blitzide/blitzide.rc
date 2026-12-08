@@ -187,22 +187,46 @@ BEGIN
     LTEXT           "Program command line:",IDC_STATIC,7,7,74,8
 END
 
-IDD_BLITZIDE_SETTINGS DIALOG DISCARDABLE  0, 0, 298, 178
+IDD_BLITZIDE_SETTINGS DIALOG DISCARDABLE  0, 0, 310, 260
 STYLE DS_MODALFRAME | DS_SETFOREGROUND | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "BlitzDX IDE Settings"
 FONT 8, "MS Sans Serif"
 BEGIN
     LTEXT           "File Associations",IDC_STATIC,12,10,260,10
-    CONTROL         "Register .bb file association (BlitzDX)",IDC_REGISTER_BB_ASSOC,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,28,264,14
-    LTEXT           "Adds BlitzDX to Windows Open with for .bb files.",IDC_STATIC,31,46,250,10
-    LTEXT           "This does not change your default .bb application.",IDC_STATIC,31,59,250,10
+    CONTROL         "Register .bb file association (BlitzDX)",IDC_REGISTER_BB_ASSOC,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,28,280,14
+    LTEXT           "Adds BlitzDX to Windows Open with for .bb files.",IDC_STATIC,31,46,260,10
+    LTEXT           "This does not change your default .bb application.",IDC_STATIC,31,59,260,10
 
     LTEXT           "Save bb_bak",IDC_STATIC,12,84,260,10
-    CONTROL         "Directly Save to .bb instead of creating .bb_bak",IDC_SAVE_DIRECT_BB,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,102,264,14
-    LTEXT           "Unchecking means it will save with .bb_bak backups.",IDC_STATIC,31,120,250,16
+    CONTROL         "Directly Save to .bb instead of creating .bb_bak",IDC_SAVE_DIRECT_BB,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,102,280,14
+    LTEXT           "Unchecking means it will save with .bb_bak backups.",IDC_STATIC,31,120,260,16
 
-    DEFPUSHBUTTON   "Save",IDOK,188,151,48,14
-    PUSHBUTTON      "Cancel",IDCANCEL,242,151,48,14
+    LTEXT           "Debugger Settings",IDC_STATIC,12,148,280,10
+    CONTROL         "Enable GPU/CPU Profiling",IDC_ENABLE_GPU_CPU_PROFILING,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,166,280,14
+    LTEXT           "Displays GPU and CPU timing reports in the debugger log.",IDC_STATIC,31,184,265,10
+
+    LTEXT           "Navigator",IDC_STATIC,12,207,280,10
+    CONTROL         "Use Icons instead of text buttons. (navigator)",IDC_NAVIGATOR_USE_ICONS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,225,280,14
+
+    DEFPUSHBUTTON   "Save",IDOK,196,240,48,14
+    PUSHBUTTON      "Cancel",IDCANCEL,250,240,48,14
+END
+
+IDD_FIND_REPLACE DIALOG DISCARDABLE  0, 0, 280, 166
+STYLE DS_MODALFRAME | DS_SETFOREGROUND | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Find and Replace"
+FONT 8, "MS Sans Serif"
+BEGIN
+    LTEXT           "Find:",IDC_STATIC,10,12,38,10
+    EDITTEXT        IDC_FIND_TEXT,52,9,216,14,ES_AUTOHSCROLL
+    LTEXT           "Replace:",IDC_STATIC,10,34,38,10
+    EDITTEXT        IDC_REPLACE_TEXT,52,31,216,14,ES_AUTOHSCROLL
+    CONTROL         "Match whole word only",IDC_FIND_WHOLE_WORD,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,57,125,12
+    CONTROL         "Match case",IDC_FIND_MATCH_CASE,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,148,57,100,12
+    CONTROL         "Point Cursor at the line",IDC_FIND_POINT_CURSOR,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,12,78,180,12
+    DEFPUSHBUTTON   "Find Next",IDC_FIND_NEXT_BUTTON,12,132,74,18
+    PUSHBUTTON      "Replace Next",IDC_REPLACE_NEXT_BUTTON,94,132,82,18
+    PUSHBUTTON      "Close",IDCANCEL,190,132,74,18
 END
 
 

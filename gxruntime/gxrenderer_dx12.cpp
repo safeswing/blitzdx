@@ -1112,6 +1112,10 @@ struct gxRendererDX12Impl{
     bool createTimestampProfiler(){
         profilerAvailable=false;
         profilerTimestampFrequency=0;
+        char profilingEnabled[16]={0};
+        DWORD profilingLength=GetEnvironmentVariableA("BLITZDX_ENABLE_PROFILING",
+            profilingEnabled,sizeof(profilingEnabled));
+        if(profilingLength==0 || profilingEnabled[0]!='1') return true;
         if(!device || !commandQueue) return true;
         if(profilerQpcFrequency.QuadPart<=0){
             profilerReport="BlitzDX GPU profiler unavailable: QueryPerformanceFrequency failed.";

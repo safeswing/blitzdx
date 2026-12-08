@@ -536,6 +536,16 @@ struct gxWorldCpuProfileWindow{
 };
 static gxWorldCpuProfileWindow worldCpuProfile;
 
+static bool gxWorldCpuProfilingEnabled(){
+	static int cachedState=-1;
+	if(cachedState<0){
+		char value[16]={0};
+		DWORD length=GetEnvironmentVariableA("BLITZDX_ENABLE_PROFILING",value,sizeof(value));
+		cachedState=(length>0 && value[0]=='1') ? 1 : 0;
+	}
+	return cachedState!=0;
+}
+
 static double gxWorldElapsedMs(const LARGE_INTEGER &start,const LARGE_INTEGER &finish){
     if(worldCpuProfile.frequency.QuadPart<=0) return 0.0;
     return (double)(finish.QuadPart-start.QuadPart)*1000.0/(double)worldCpuProfile.frequency.QuadPart;
@@ -553,8 +563,9 @@ void World::capture(){
 
 void World::render( float tween ){
 
+	const bool profileEnabled=gxWorldCpuProfilingEnabled();
 	LARGE_INTEGER worldStart,worldSetupEnd,worldCameraEnd,worldEnd;
-	QueryPerformanceCounter(&worldStart);
+	if(profileEnabled) QueryPerformanceCounter(&worldStart);
 
 	//set render tweens, and build ordered and unordered model lists...
 	ord_mods.clear();
@@ -588,7 +599,7 @@ void World::render( float tween ){
 //	gx_runtime->debugLog( "RenderWorld" );
 
 	if( !gx_scene->begin( _lights ) ) return;
-	QueryPerformanceCounter(&worldSetupEnd);
+	if(profileEnabled) QueryPerformanceCounter(&worldSetupEnd);
 
 	unsigned long long renderedCameraPasses=0;
 	for( ;cam_que.size();cam_que.pop() ){
@@ -605,7 +616,7 @@ void World::render( float tween ){
 
 		render( cam,0 );
 	}
-	QueryPerformanceCounter(&worldCameraEnd);
+	if(profileEnabled) QueryPerformanceCounter(&worldCameraEnd);
 
 	gx_scene->end();
 
@@ -615,19 +626,20 @@ void World::render( float tween ){
 	for( lis_it=_listeners.begin();lis_it!=_listeners.end();++lis_it ){
 		(*lis_it)->renderListener();
 	}
-	QueryPerformanceCounter(&worldEnd);
-
-	worldCpuProfile.setupMs+=gxWorldElapsedMs(worldStart,worldSetupEnd);
-	worldCpuProfile.cameraMs+=gxWorldElapsedMs(worldSetupEnd,worldCameraEnd);
-	worldCpuProfile.listenerMs+=gxWorldElapsedMs(worldCameraEnd,worldEnd);
-	worldCpuProfile.totalMs+=gxWorldElapsedMs(worldStart,worldEnd);
-	worldCpuProfile.visibleObjects+=_visible.size();
-	worldCpuProfile.visibleModels+=ord_mods.size()+unord_mods.size();
-	worldCpuProfile.cameras+=renderedCameraPasses;
-	worldCpuProfile.mirrors+=_mirrors.size();
-	worldCpuProfile.lights+=_lights.size();
-	worldCpuProfile.listeners+=_listeners.size();
-	if(++worldCpuProfile.frames>=60){
+	if(profileEnabled){
+		QueryPerformanceCounter(&worldEnd);
+		worldCpuProfile.setupMs+=gxWorldElapsedMs(worldStart,worldSetupEnd);
+		worldCpuProfile.cameraMs+=gxWorldElapsedMs(worldSetupEnd,worldCameraEnd);
+		worldCpuProfile.listenerMs+=gxWorldElapsedMs(worldCameraEnd,worldEnd);
+		worldCpuProfile.totalMs+=gxWorldElapsedMs(worldStart,worldEnd);
+		worldCpuProfile.visibleObjects+=_visible.size();
+		worldCpuProfile.visibleModels+=ord_mods.size()+unord_mods.size();
+		worldCpuProfile.cameras+=renderedCameraPasses;
+		worldCpuProfile.mirrors+=_mirrors.size();
+		worldCpuProfile.lights+=_lights.size();
+		worldCpuProfile.listeners+=_listeners.size();
+	}
+	if(profileEnabled && ++worldCpuProfile.frames>=60){
 		const double divisor=(double)worldCpuProfile.frames;
 		char report[1000];
 		sprintf_s(report,sizeof(report),

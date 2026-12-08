@@ -81,14 +81,18 @@ void Prefs::open(){
 			in>>registerBBFileAssociation;
 		}else if( t=="save_direct_bb" ){
 			in>>saveDirectToBB;
+		}else if( t=="debugger_gpu_cpu_profiling" ){
+			in>>debuggerProfilingEnabled;
+		}else if( t=="navigator_use_icons" ){
+			in>>navigatorUseIcons;
 		}else if( t=="file_recent" ){
 			string l;getline( in,l );
 			if( recentFiles.size()<10 ) recentFiles.push_back( l );
 		}else{
-			string s="Unrecognized option '"+t+"' in blitzide.prefs";
-			AfxMessageBox( "Error in preferences file" );
-			setDefault();
-			return;
+			// Ignore and preserve settings written by newer IDE/runtime versions.
+			string remainder;
+			getline( in,remainder );
+			extraPrefsLines.push_back( t+"\t"+remainder );
 		}
 	}
 	// Preference files written before the DX12-default migration contain a
@@ -129,9 +133,12 @@ void Prefs::close(){
 	out<<"renderer_explicit\t"<<rendererExplicit<<endl;
 	out<<"register_bb_association\t"<<registerBBFileAssociation<<endl;
 	out<<"save_direct_bb\t"<<saveDirectToBB<<endl;
+	out<<"debugger_gpu_cpu_profiling\t"<<debuggerProfilingEnabled<<endl;
+	out<<"navigator_use_icons\t"<<navigatorUseIcons<<endl;
 	for( int k=0;k<recentFiles.size();++k ){
 		out<<"file_recent\t"<<recentFiles[k]<<endl;
 	}
+	for( int k=0;k<extraPrefsLines.size();++k ) out<<extraPrefsLines[k]<<endl;
 	out<<dec;
 }
 
@@ -192,6 +199,9 @@ void Prefs::setDefault(){
 	rendererExplicit=false;
 	registerBBFileAssociation=true;
 	saveDirectToBB=false;
+	debuggerProfilingEnabled=false;
+	navigatorUseIcons=true;
+	extraPrefsLines.clear();
 
 	recentFiles.clear();
 

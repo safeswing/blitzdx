@@ -51,6 +51,11 @@ static unsigned curr_clsColor;
 
 static vector<GfxMode> gfx_modes;
 
+static gxFont *currentFont(){
+    if( curr_font ) return curr_font;
+    return gx_graphics ? gx_graphics->getDefaultFont() : 0;
+}
+
 static inline void debugImage( bbImage *i,int frame=0 ){
 	if( debug ){
 		if( !image_set.count(i) ) RTEX( "Image does not exist" );
@@ -659,23 +664,6 @@ void bbPostFXSSRSteps(int steps,int refinements){ bbPostFXParameter(gxGraphics::
 void bbPostFXSSRThickness(float value){ bbPostFXParameter(gxGraphics::POSTFX_SSR_THICKNESS,value); }
 void bbPostFXSSREdgeFade(float value){ bbPostFXParameter(gxGraphics::POSTFX_SSR_EDGE_FADE,value); }
 void bbPostFXSSRBlur(float value){ bbPostFXParameter(gxGraphics::POSTFX_SSR_BLUR,value); }
-void bbPostFXGodRays(int enabled,float intensity){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_ENABLED,(float)enabled,intensity); }
-void bbPostFXGodRaysIntensity(float value){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_INTENSITY,value); }
-void bbPostFXGodRaysExposure(float value){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_EXPOSURE,value); }
-void bbPostFXGodRaysDensity(float value){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_DENSITY,value); }
-void bbPostFXGodRaysDecay(float value){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_DECAY,value); }
-void bbPostFXGodRaysWeight(float value){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_WEIGHT,value); }
-void bbPostFXGodRaysQuality(BBStr *quality){
-    if(gx_graphics && quality) gx_graphics->setDX12PostFXGodRaysQuality(quality->c_str());
-    delete quality;
-}
-void bbPostFXGodRaysResolution(BBStr *percentage){
-    if(gx_graphics && percentage) gx_graphics->setDX12PostFXGodRaysResolution(percentage->c_str());
-    delete percentage;
-}
-void bbPostFXGodRaysSource(float x,float y,int manual){
-    bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_SOURCE,x,y,(float)manual);
-}
 
 void bbColor( int r,int g,int b ){
 	gx_canvas->setColor( curr_color=(r<<16)|(g<<8)|b );
@@ -727,9 +715,13 @@ void bbOval( int x,int y,int w,int h,int solid ){
 }
 
 void bbText( int x,int y,BBStr *str,int centre_x,int centre_y ){
-	if( centre_x ) x-=curr_font->getWidth( *str )/2;
-	if( centre_y ) y-=curr_font->getHeight()/2;
-	gx_canvas->text( x,y,*str );
+	if( !str ) return;
+	gxFont *font=currentFont();
+	if( font ){
+		if( centre_x ) x-=font->getWidth( *str )/2;
+		if( centre_y ) y-=font->getHeight()/2;
+	}
+	if( gx_canvas ) gx_canvas->text( x,y,*str );
 	delete str;
 }
 
@@ -763,21 +755,27 @@ void bbFreeFont( gxFont *f ){
 }
 
 int bbFontWidth(){
-	return curr_font->getWidth();
+	gxFont *font=currentFont();
+	return font ? font->getWidth() : 0;
 }
 
 int bbFontHeight(){
-	return curr_font->getHeight();
+	gxFont *font=currentFont();
+	return font ? font->getHeight() : 0;
 }
 
 int bbStringWidth( BBStr *str ){
-	string t=*str;delete str;
-	return curr_font->getWidth( t );
+	if( !str ) return 0;
+	string t=*str;
+	delete str;
+	gxFont *font=currentFont();
+	return font ? font->getWidth( t ) : 0;
 }
 
 int bbStringHeight( BBStr *str ){
-	delete str;
-	return curr_font->getHeight()+curr_font->getRenderOffset();
+	if( str ) delete str;
+	gxFont *font=currentFont();
+	return font ? font->getHeight()+font->getRenderOffset() : 0;
 }
 
 gxMovie *bbOpenMovie( BBStr *s ){
@@ -1123,9 +1121,10 @@ void bbTFormFilter( int enable ){
 
 static int p_ox,p_oy,p_hx,p_hy,p_vpx,p_vpy,p_vpw,p_vph;
 
-static gxCanvas *startPrinting(){
-	
+static gxCanvas *startPrinting( gxFont *font ){
+	if( !gx_graphics || !font ) return 0;
 	gxCanvas *c=gx_graphics->getFrontCanvas();
+	if( !c ) return 0;
 
 	c->lock();
 	c->unlock();
@@ -1138,13 +1137,13 @@ static gxCanvas *startPrinting(){
 	c->setHandle( 0,0 );
 	c->setViewport( 0,0,c->getWidth(),c->getHeight() );
 	if( c!=gx_canvas ){
-		c->setFont( curr_font );
+		c->setFont( font );
 		c->setColor( curr_color );
 	}
 
-	int dy=curs_y+curr_font->getHeight()-c->getHeight();
+	int dy=curs_y+font->getHeight()-c->getHeight();
 	if( dy>0 ){
-		curs_y=c->getHeight()-curr_font->getHeight();
+		curs_y=c->getHeight()-font->getHeight();
 		c->blit( 0,0,c,0,dy,c->getWidth(),c->getHeight()-dy,true );
 		c->setColor( curr_clsColor );
 		c->rect( 0,c->getHeight()-dy,c->getWidth(),dy,true );
@@ -1162,30 +1161,64 @@ static void endPrinting( gxCanvas *c ){
 }
 
 void bbWrite( BBStr *str ){
-	gxCanvas *c=startPrinting();
+	gxFont *font=currentFont();
+	if( !str ) return;
+	if( !font ){
+		delete str;
+		RTEX( "No usable font is available for text output" );
+	}
+	gxCanvas *c=startPrinting( font );
+	if( !c ){
+		delete str;
+		RTEX( "Unable to access the front buffer for text output" );
+	}
 	c->text( curs_x,curs_y,*str );
-	curs_x+=curr_font->getWidth( *str );
+	curs_x+=font->getWidth( *str );
 	endPrinting( c );
 	delete str;
 }
 
 void bbPrint( BBStr *str ){
-	gxCanvas *c=startPrinting();
+	gxFont *font=currentFont();
+	if( !str ) return;
+	if( !font ){
+		delete str;
+		RTEX( "No usable font is available for text output" );
+	}
+	gxCanvas *c=startPrinting( font );
+	if( !c ){
+		delete str;
+		RTEX( "Unable to access the front buffer for text output" );
+	}
 	c->text( curs_x,curs_y,*str );
 	curs_x=0;
-	curs_y+=curr_font->getHeight();
+	curs_y+=font->getHeight();
 	endPrinting( c );
 	delete str;
 }
 
 BBStr *bbInput( BBStr *prompt ){
-	gxCanvas *c=startPrinting();
+	if( !prompt ) return d_new BBStr();
+	gxFont *font=currentFont();
+	if( !font ){
+		delete prompt;
+		RTEX( "Input$ requires a usable graphics font" );
+	}
+	if( !gx_input || !gx_keyboard ){
+		delete prompt;
+		RTEX( "Input$ requires initialized keyboard input" );
+	}
+	gxCanvas *c=startPrinting( font );
+	if( !c ){
+		delete prompt;
+		RTEX( "Input$ requires an active graphics front buffer" );
+	}
 	string t=*prompt;delete prompt;
 
 	//get temp canvas
-	if( !p_canvas || p_canvas->getWidth()<c->getWidth() || p_canvas->getHeight()<curr_font->getHeight()*2 ){
+	if( !p_canvas || p_canvas->getWidth()<c->getWidth() || p_canvas->getHeight()<font->getHeight()*2 ){
 		if( p_canvas ) gx_graphics->freeCanvas( p_canvas );
-		p_canvas=gx_graphics->createCanvas( c->getWidth(),curr_font->getHeight()*2,0 );
+		p_canvas=gx_graphics->createCanvas( c->getWidth(),font->getHeight()*2,0 );
 		if( !p_canvas ){
 			endPrinting(c);
 			return d_new BBStr();
@@ -1193,11 +1226,11 @@ BBStr *bbInput( BBStr *prompt ){
 	}
 	//draw prompt
 	c->text( curs_x,curs_y,t );
-	curs_x+=curr_font->getWidth( t );
+	curs_x+=font->getWidth( t );
 
-	p_canvas->setFont( curr_font );
+	p_canvas->setFont( font );
 	p_canvas->setColor( curr_color );
-	p_canvas->blit( 0,0,c,0,curs_y,c->getWidth(),curr_font->getHeight(),true );
+	p_canvas->blit( 0,0,c,0,curs_y,c->getWidth(),font->getHeight(),true );
 
 	string str;
 	bool go=true;
@@ -1207,8 +1240,8 @@ BBStr *bbInput( BBStr *prompt ){
 
 		//render all text
 		//calc curs x and width
-		int cx=curs_x+curr_font->getWidth( str.substr( 0,curs ) );
-		int cw=curr_font->getWidth( curs<str.size() ? str.substr( curs,1 ) : "X" );
+		int cx=curs_x+font->getWidth( str.substr( 0,curs ) );
+		int cw=font->getWidth( curs<str.size() ? str.substr( curs,1 ) : "X" );
 
 		//wait for a key
 		int key=0,st=gx_runtime->getMilliSecs(),tc=-1;
@@ -1220,10 +1253,10 @@ BBStr *bbInput( BBStr *prompt ){
 				tc=n;
 				if( !(tc&1) ){	//cursor ON
 					c->setColor( curr_clsColor^0xffffff );
-					c->rect( cx,curs_y,cw,curr_font->getHeight(),true );
+					c->rect( cx,curs_y,cw,font->getHeight(),true );
 					c->setColor( curr_clsColor );
 				}else{			//cursor OFF
-					c->blit( cx,curs_y,p_canvas,cx,0,cw,curr_font->getHeight(),true );
+					c->blit( cx,curs_y,p_canvas,cx,0,cw,font->getHeight(),true );
 					c->setColor( curr_color );
 				}
 				c->text( cx,curs_y,str.substr( curs,1 ) );
@@ -1283,20 +1316,20 @@ BBStr *bbInput( BBStr *prompt ){
 			go=false;
 			break;
 		default:
-			if( curr_font->isPrintable( key ) ){
+			if( font->isPrintable( key ) ){
 				str=str.substr(0,curs)+char(key)+str.substr(curs);
 				++curs;
 			}
 		}
 
 		//render text
-		p_canvas->blit( 0,curr_font->getHeight(),p_canvas,0,0,c->getWidth(),curr_font->getHeight(),true );
-		p_canvas->text( curs_x,curr_font->getHeight(),str );
-		c->blit( 0,curs_y,p_canvas,0,curr_font->getHeight(),c->getWidth(),curr_font->getHeight(),true );
+		p_canvas->blit( 0,font->getHeight(),p_canvas,0,0,c->getWidth(),font->getHeight(),true );
+		p_canvas->text( curs_x,font->getHeight(),str );
+		c->blit( 0,curs_y,p_canvas,0,font->getHeight(),c->getWidth(),font->getHeight(),true );
 	}
 
 	curs_x=0;
-	curs_y+=curr_font->getHeight();
+	curs_y+=font->getHeight();
 	endPrinting( c );
 	return d_new BBStr( str );
 }
@@ -1483,16 +1516,6 @@ void graphics_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "PostFX_SSR_EdgeFade#value",bbPostFXSSREdgeFade );
 	rtSym( "PostFX_SSR_Blur#value",bbPostFXSSRBlur );
 	rtSym( "PostFX_SSR_ProbeTexture%texture",bbPostFXSSRProbeTexture );
-	// DX12 screen-space God Rays. Quality and resolution are typed string values.
-	rtSym( "PostFX_GodRays%enabled#intensity",bbPostFXGodRays );
-	rtSym( "PostFX_GodRays_Intensity#value",bbPostFXGodRaysIntensity );
-	rtSym( "PostFX_GodRays_Exposure#value",bbPostFXGodRaysExposure );
-	rtSym( "PostFX_GodRays_Density#value",bbPostFXGodRaysDensity );
-	rtSym( "PostFX_GodRays_Decay#value",bbPostFXGodRaysDecay );
-	rtSym( "PostFX_GodRays_Weight#value",bbPostFXGodRaysWeight );
-	rtSym( "PostFX_GodRays_Quality$quality",bbPostFXGodRaysQuality );
-	rtSym( "PostFX_GodRays_Resolution$percentage",bbPostFXGodRaysResolution );
-	rtSym( "PostFX_GodRays_Source#x#y%manual",bbPostFXGodRaysSource );
 	rtSym( "Color%red%green%blue",bbColor );
 	rtSym( "GetColor%x%y",bbGetColor );
 	rtSym( "%ColorRed",bbColorRed );

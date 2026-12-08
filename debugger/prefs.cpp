@@ -69,10 +69,11 @@ void Prefs::open(){
 			string l;getline( in,l );
 			if( recentFiles.size()<10 ) recentFiles.push_back( l );
 		}else{
-			string s="Unrecognized option '"+t+"' in blitzide.prefs";
-			MessageBox( 0,s.c_str(),"Error in preferences",MB_OK );
-			setDefault();
-			return;
+			// The IDE and runtime share this file. Preserve keys unknown to the
+			// debugger instead of rejecting the entire preferences file.
+			string remainder;
+			getline( in,remainder );
+			extraPrefsLines.push_back( t+"\t"+remainder );
 		}
 	}
 	createFonts();
@@ -80,7 +81,7 @@ void Prefs::open(){
 
 void Prefs::close(){
 
-	ofstream out( (homeDir+"cfg\\blitzide.prefs").c_str() );
+	ofstream out( (homeDir+"/cfg/blitzide.prefs").c_str() );
 	if( !out.good() ) return;
 
 	out<<"prg_debug\t"<<prg_debug<<endl;
@@ -107,6 +108,7 @@ void Prefs::close(){
 	for( int k=0;k<recentFiles.size();++k ){
 		out<<"file_recent\t"<<recentFiles[k]<<endl;
 	}
+	for( int k=0;k<extraPrefsLines.size();++k ) out<<extraPrefsLines[k]<<endl;
 	out<<dec;
 }
 
@@ -152,6 +154,7 @@ void Prefs::setDefault(){
 	img_toolbar="toolbar.bmp";
 
 	recentFiles.clear();
+	extraPrefsLines.clear();
 
 	createFonts();
 }

@@ -169,6 +169,7 @@
     <ClCompile Include="SaveBB_BAK.cpp" />
     <ClCompile Include="blitzide.cpp" />
     <ClCompile Include="editor.cpp" />
+    <ClCompile Include="findreplace.cpp" />
     <ClCompile Include="funclist.cpp" />
     <ClCompile Include="htmlhelp.cpp" />
     <ClCompile Include="libs.cpp" />
@@ -192,6 +193,7 @@
     <ClInclude Include="SaveBB_BAK.h" />
     <ClInclude Include="blitzide.h" />
     <ClInclude Include="editor.h" />
+    <ClInclude Include="findreplace.h" />
     <ClInclude Include="funclist.h" />
     <ClInclude Include="htmlhelp.h" />
     <ClInclude Include="libs.h" />

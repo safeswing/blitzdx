@@ -34,6 +34,7 @@ public:
 	CFont conFont,editFont,tabsFont,debugFont;
 
 	vector<string> recentFiles;
+	vector<string> extraPrefsLines;
 
 	string cmd_line;
 

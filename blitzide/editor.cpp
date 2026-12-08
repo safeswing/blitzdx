@@ -2,12 +2,11 @@
 #include "stdafx.h"
 #include "blitzide.h"
 #include "editor.h"
+#include "findreplace.h"
 
 static bool locked;
 
 static const int TEXTLIMIT=1024*1024-1;
-
-static const UINT wm_Find=RegisterWindowMessage( FINDMSGSTRING );
 
 IMPLEMENT_DYNAMIC( Editor,CWnd )
 BEGIN_MESSAGE_MAP( Editor,CWnd )
@@ -24,7 +23,6 @@ BEGIN_MESSAGE_MAP( Editor,CWnd )
 	ON_NOTIFY( EN_SELCHANGE,1,en_selchange )
 	ON_NOTIFY( EN_PROTECTED,1,en_protected )
 	ON_NOTIFY( EN_MSGFILTER,1,en_msgfilter )
-	ON_REGISTERED_MESSAGE( wm_Find,onFind )
 END_MESSAGE_MAP()
 
 static int blink;
@@ -81,10 +79,10 @@ DWORD CALLBACK Editor::streamOut( DWORD cookie,LPBYTE buff,LONG cnt,LONG *done )
 
 Editor::Editor( EditorListener *l ):
 listener(l),sizing(false),tabber_width(170),
-fmtBusy(false),findOnly(false),found(false),
-finder(0),selStart(0),selEnd(0),
-findFlags(0),lineToFmt(-1){
-	findBuff[0]=replaceBuff[0]=0;
+fmtBusy(false),finder(0),selStart(0),selEnd(0),
+findFlags(0),d_c(0),findPosition(0),findPositionValid(false),
+findPointCursor(false),lastObservedSelectionStart(0),lastObservedSelectionEnd(0),
+observedSelectionValid(false),lineToFmt(-1){
 	if( !blink ) blink=GetCaretBlinkTime();
 	funcList.setListener( this );
 	typeList.setListener( this );
@@ -92,6 +90,11 @@ findFlags(0),lineToFmt(-1){
 }
 
 Editor::~Editor(){
+	if( finder ){
+		finder->detachEditor();
+		if( finder->GetSafeHwnd() ) finder->DestroyWindow();
+		finder=0;
+	}
 }
 
 void Editor::resized(){
@@ -250,6 +253,7 @@ void Editor::setName( const string &n ){
 
 bool Editor::setText( istream &in ){
 //	editCtrl.HideCaret();
+	findPositionValid=false;
 	fmtBusy=true;
 	EDITSTREAM es;
 	es.dwCookie=(DWORD)this;
@@ -371,25 +375,22 @@ void Editor::print(){
 }
 
 void Editor::find(){
-	if( finder ) return;
-	finder=new CFindReplaceDialog();
-	finder->m_fr.lpstrFindWhat=findBuff;
-	finder->m_fr.wFindWhatLen=256;
-	finder->m_fr.lpstrReplaceWith=replaceBuff;
-	finder->m_fr.wReplaceWithLen=256;
-	finder->Create( findOnly=true,0,0,FR_HIDEUPDOWN,this );
-	found=false;
+	if( finder && finder->GetSafeHwnd() ){
+		finder->SetForegroundWindow();
+		return;
+	}
+	finder=new FindReplaceDialog(this);
+	if( !finder->CreateModeless(this) ){
+		delete finder;
+		finder=0;
+		AfxMessageBox("Unable to create the Find and Replace dialog.",MB_ICONWARNING|MB_OK);
+		return;
+	}
+	finder->ShowWindow(SW_SHOW);
 }
 
 void Editor::replace(){
-	if( finder ) return;
-	finder=new CFindReplaceDialog();
-	finder->m_fr.lpstrFindWhat=findBuff;
-	finder->m_fr.wFindWhatLen=256;
-	finder->m_fr.lpstrReplaceWith=replaceBuff;
-	finder->m_fr.wReplaceWithLen=256;
-	finder->Create( findOnly=false,0,0,FR_HIDEUPDOWN,this );
-	found=false;
+	find();
 }
 
 bool Editor::canFind(){
@@ -397,29 +398,125 @@ bool Editor::canFind(){
 }
 
 bool Editor::findNext( bool wrap ){
-	long start,end;
-	editCtrl.GetSel( start,end );
+	if( findTextBuffer.empty() ){
+		find();
+		return false;
+	}
+	return performFind(findTextBuffer,(findFlags&FR_MATCHCASE)!=0,
+	                   (findFlags&FR_WHOLEWORD)!=0,findPointCursor,wrap);
+}
 
-	FINDTEXTEX t;
-	memset( &t,0,sizeof( t ) );
-	t.chrg.cpMin=end;
-	t.chrg.cpMax=-1;
-	t.lpstrText=findBuff;
-	if( editCtrl.FindText( findFlags,&t )>=0 ){
-		editCtrl.SetSel( t.chrgText.cpMin,t.chrgText.cpMax );
+bool Editor::locateNext(const string &text,int flags,bool wrap,long &matchStart,long &matchEnd){
+	if(text.empty()) return false;
+	long currentStart=0,currentEnd=0;
+	editCtrl.GetSel(currentStart,currentEnd);
+	if(text!=findTextBuffer || flags!=findFlags || !findPositionValid){
+		findTextBuffer=text;
+		findFlags=flags;
+		findPosition=currentEnd;
+		findPositionValid=true;
+	}else if(observedSelectionValid &&
+	         (currentStart!=lastObservedSelectionStart || currentEnd!=lastObservedSelectionEnd)){
+		findPosition=currentEnd;
+	}
+	lastObservedSelectionStart=currentStart;
+	lastObservedSelectionEnd=currentEnd;
+	observedSelectionValid=true;
+	const long textLength=editCtrl.GetTextLength();
+	if(findPosition<0 || findPosition>textLength) findPosition=0;
+	FINDTEXTEX search;
+	const DWORD searchFlags=static_cast<DWORD>(flags|FR_DOWN);
+	memset(&search,0,sizeof(search));
+	search.lpstrText=(LPSTR)text.c_str();
+	search.chrg.cpMin=findPosition;
+	search.chrg.cpMax=textLength;
+	if(editCtrl.FindText(searchFlags,&search)>=0){
+		matchStart=search.chrgText.cpMin;
+		matchEnd=search.chrgText.cpMax;
 		return true;
 	}
-	if( !wrap ) return false;
-	t.chrg.cpMin=0;
-	t.chrg.cpMax=end;
-	if( editCtrl.FindText( findFlags,&t )>=0 ){
-		editCtrl.SetSel( t.chrgText.cpMin,t.chrgText.cpMax );
-		return true;
+	if(wrap && findPosition>0){
+		memset(&search,0,sizeof(search));
+		search.lpstrText=(LPSTR)text.c_str();
+		search.chrg.cpMin=0;
+		search.chrg.cpMax=findPosition;
+		if(editCtrl.FindText(searchFlags,&search)>=0){
+			matchStart=search.chrgText.cpMin;
+			matchEnd=search.chrgText.cpMax;
+			return true;
+		}
 	}
-	string s( "Can't find \"" );s+=findBuff;s+='\"';
-	MessageBox( s.c_str(),"Text not found" );
-	if( finder ) finder->SetFocus();
 	return false;
+}
+
+bool Editor::performFind(const string &text,bool matchCase,bool wholeWord,bool pointCursor,bool wrap){
+	if(text.empty()) return false;
+	int flags=0;
+	if(matchCase) flags|=FR_MATCHCASE;
+	if(wholeWord) flags|=FR_WHOLEWORD;
+	long matchStart=0,matchEnd=0;
+	if(!locateNext(text,flags,wrap,matchStart,matchEnd)){
+		string message="Can't find \""+text+"\"";
+		MessageBox(message.c_str(),"Text not found",MB_ICONINFORMATION|MB_OK);
+		return false;
+	}
+	findTextBuffer=text;
+	findPointCursor=pointCursor;
+	findPosition=matchEnd;
+	findPositionValid=true;
+	if(pointCursor){
+		editCtrl.SetSel(matchStart,matchEnd);
+		editCtrl.SendMessage(EM_SCROLLCARET,0,0);
+		lastObservedSelectionStart=matchStart;
+		lastObservedSelectionEnd=matchEnd;
+		observedSelectionValid=true;
+	}
+	return true;
+}
+
+bool Editor::performReplaceNext(const string &text,const string &replacement,
+								bool matchCase,bool wholeWord,bool pointCursor){
+	if(text.empty()) return false;
+	int flags=0;
+	if(matchCase) flags|=FR_MATCHCASE;
+	if(wholeWord) flags|=FR_WHOLEWORD;
+	long matchStart=0,matchEnd=0;
+	if(!locateNext(text,flags,true,matchStart,matchEnd)){
+		string message="Can't find \""+text+"\"";
+		MessageBox(message.c_str(),"Text not found",MB_ICONINFORMATION|MB_OK);
+		return false;
+	}
+	long oldStart=0,oldEnd=0;
+	editCtrl.GetSel(oldStart,oldEnd);
+	editCtrl.SetSel(matchStart,matchEnd);
+	editCtrl.ReplaceSel(replacement.c_str(),TRUE);
+	findTextBuffer=text;
+	replaceTextBuffer=replacement;
+	findFlags=flags;
+	findPointCursor=pointCursor;
+	findPosition=matchStart+(long)replacement.size();
+	findPositionValid=true;
+	if(pointCursor){
+		editCtrl.SetSel(findPosition,findPosition);
+		editCtrl.SendMessage(EM_SCROLLCARET,0,0);
+		lastObservedSelectionStart=findPosition;
+		lastObservedSelectionEnd=findPosition;
+	}else{
+		long delta=(long)replacement.size()-(matchEnd-matchStart);
+		if(oldStart>=matchEnd) oldStart+=delta;
+		else if(oldStart>matchStart) oldStart=matchStart;
+		if(oldEnd>=matchEnd) oldEnd+=delta;
+		else if(oldEnd>matchStart) oldEnd=matchStart;
+		editCtrl.SetSel(oldStart,oldEnd);
+		lastObservedSelectionStart=oldStart;
+		lastObservedSelectionEnd=oldEnd;
+	}
+	observedSelectionValid=true;
+	return true;
+}
+
+void Editor::findDialogClosed(FindReplaceDialog *dialog){
+	if(finder==dialog) finder=0;
 }
 
 void Editor::hilight( int pos ){
@@ -501,47 +598,6 @@ void Editor::addKeyword( const string &s ){
 }
 
 /************************************************* PRIVATE ***********************************************/
-
-void Editor::endFind(){
-	if( !finder ) return;
-	finder->DestroyWindow();
-	finder=0;
-}
-
-LRESULT Editor::onFind( WPARAM w,LPARAM l ){
-	if( !finder ) return 0;
-
-	findFlags=0;
-	if( finder->MatchCase() ) findFlags|=FR_MATCHCASE;
-	if( finder->MatchWholeWord() ) findFlags|=FR_WHOLEWORD;
-	strcpy( findBuff,finder->GetFindString() );
-	strcpy( replaceBuff,finder->GetReplaceString() );
-
-	if( finder->FindNext() ){
-		found=findNext( true );
-		if( found && findOnly ) endFind();
-	}else if( finder->ReplaceCurrent() ){
-		if( found ) editCtrl.ReplaceSel( replaceBuff,true );
-		found=findNext( true );
-	}else if( finder->ReplaceAll() ){
-		int cnt=0;
-		editCtrl.HideSelection( true,false );
-		editCtrl.SetSel( 0,0 );
-		while( findNext( false ) ){
-			editCtrl.ReplaceSel( replaceBuff,true );
-			++cnt;
-		}
-		endFind();
-		char buff[32];itoa( cnt,buff,10 );
-		string s( buff );s+=" occurances replaced";
-		MessageBox( s.c_str(),"Replace All Done" );
-		editCtrl.HideSelection( false,false );
-	}
-
-	if( finder && finder->IsTerminating() ) endFind();
-
-	return 0;
-}
 
 void Editor::caret(){
 	if( !prefs.edit_blkcursor ) return;
@@ -662,11 +718,12 @@ void Editor::en_selchange( NMHDR *nmhdr,LRESULT *result ){
 void Editor::en_protected( NMHDR *nmhdr,LRESULT *result ){
 	*result=0;if( fmtBusy ) return;
 	fmtLineCount=editCtrl.GetLineCount();
-	found=false;
+	findPositionValid=false;
 }
 
 void Editor::en_change(){
 	if( fmtBusy ) return;
+	findPositionValid=false;
 
 	fmtBusy=true;
 	editCtrl.HideSelection( true,false );

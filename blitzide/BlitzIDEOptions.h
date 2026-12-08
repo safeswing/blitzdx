@@ -8,7 +8,11 @@ class CWnd;
 bool ShowBlitzIDEOptions(CWnd *parent,
                          bool currentRegisterBBFileAssociation,
                          bool currentSaveDirectToBB,
+                         bool currentDebuggerProfilingEnabled,
+                         bool currentNavigatorUseIcons,
                          bool &registerBBFileAssociation,
-                         bool &saveDirectToBB);
+                         bool &saveDirectToBB,
+                         bool &debuggerProfilingEnabled,
+                         bool &navigatorUseIcons);
 
 #endif
