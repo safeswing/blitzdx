@@ -1,4 +1,4 @@
-//{{NO_DEPENDENCIES}}
+﻿//{{NO_DEPENDENCIES}}
 // Microsoft Developer Studio generated include file.
 // Used by blitzide.rc
 //
@@ -86,6 +86,7 @@
 #define IDC_REPLACE_NEXT_BUTTON            1035
 #define IDC_ENABLE_GPU_CPU_PROFILING       1036
 #define IDC_NAVIGATOR_USE_ICONS            1037
+#define IDC_CURRENT_ARCHITECTURE_VALUE       1038
 
 // Next default values for new objects
 // 
@@ -93,7 +94,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        136
 #define _APS_NEXT_COMMAND_VALUE         40134
-#define _APS_NEXT_CONTROL_VALUE         1038
+#define _APS_NEXT_CONTROL_VALUE         1039
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

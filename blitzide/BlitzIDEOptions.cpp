@@ -1,4 +1,4 @@
-#include "stdafx.h"
+﻿#include "stdafx.h"
 #include "resource.h"
 #include "BlitzIDEOptions.h"
 
@@ -14,6 +14,11 @@ public:
 
     BOOL OnInitDialog(){
         CDialog::OnInitDialog();
+#if defined(_WIN64)
+        SetDlgItemText(IDC_CURRENT_ARCHITECTURE_VALUE, "x64 (64-bit)");
+#else
+        SetDlgItemText(IDC_CURRENT_ARCHITECTURE_VALUE, "x86 (32-bit)");
+#endif
         CheckDlgButton(IDC_REGISTER_BB_ASSOC,
             registerBBFileAssociation ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(IDC_SAVE_DIRECT_BB,

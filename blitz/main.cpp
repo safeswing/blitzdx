@@ -1,4 +1,4 @@
-
+﻿
 #pragma warning(disable:4786)
 
 #include "libs.h"
@@ -22,8 +22,13 @@ using namespace std;
 #include "../linker/linker.h"
 #include "../compiler/environ.h"
 #include "../compiler/parser.h"
+#ifdef _WIN64
+#include "../compiler/assem_x64/assem_x64.h"
+#include "../compiler/codegen_x64/codegen_x64.h"
+#else
 #include "../compiler/assem_x86/assem_x86.h"
 #include "../compiler/codegen_x86/codegen_x86.h"
+#endif
 #include "../bbruntime_dll/bbruntime_dll.h"
 
 #undef environ
@@ -254,7 +259,11 @@ int _cdecl main( int argc,char *argv[] ){
 		if( !veryquiet ) cout<<"Translating..."<<endl;
 		qstreambuf qbuf;
 		iostream asmcode( &qbuf );
+#ifdef _WIN64
+		Codegen_x64 codegen( asmcode,debug );
+#else
 		Codegen_x86 codegen( asmcode,debug );
+#endif
 
 		prog->translate( &codegen,userFuncs );
 
@@ -265,7 +274,11 @@ int _cdecl main( int argc,char *argv[] ){
 		//assemble
 		if( !veryquiet ) cout<<"Assembling..."<<endl;
 		module=linkerLib->createModule();
+#ifdef _WIN64
+		Assem_x64 assem( asmcode,module );
+#else
 		Assem_x86 assem( asmcode,module );
+#endif
 		assem.assemble();
 
 	}catch( Ex &x ){
