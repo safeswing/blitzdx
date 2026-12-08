@@ -30,6 +30,8 @@ extern Environ *runtimeEnviron;
 extern vector<string> keyWords;
 extern vector<UserFunc> userFuncs;
 
+string getBlitzBinPath();
+
 const char *openLibs();
 
 const char *linkLibs();

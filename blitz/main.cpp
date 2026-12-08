@@ -1,4 +1,4 @@
-﻿
+
 #pragma warning(disable:4786)
 
 #include "libs.h"
@@ -293,7 +293,7 @@ int _cdecl main( int argc,char *argv[] ){
 
 	if( out_file.size() ){
 		if( !veryquiet ) cout<<"Creating executable \""<<out_file<<"\"..."<<endl;
-		if( !module->createExe( out_file.c_str(),(home+"/bin/runtime.dll").c_str() ) ){
+		if( !module->createExe( out_file.c_str(),(getBlitzBinPath()+"/runtime.dll").c_str() ) ){
 			err( "Error creating executable" );
 		}
 	}else if( !compileonly ){
@@ -304,7 +304,7 @@ int _cdecl main( int argc,char *argv[] ){
 		Debugger *debugger=0;
 
 		if( debug ){
-			dbgHandle=LoadLibrary( (home+"/bin/debugger.dll").c_str() );
+			dbgHandle=LoadLibrary( (getBlitzBinPath()+"/debugger.dll").c_str() );
 			if( dbgHandle ){
 				typedef Debugger *(_cdecl*GetDebugger)( Module*,Environ* );
 				GetDebugger gd=(GetDebugger)GetProcAddress( dbgHandle,"debuggerGetDebugger" );

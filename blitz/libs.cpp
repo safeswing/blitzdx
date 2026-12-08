@@ -2,6 +2,8 @@
 #include "libs.h"
 
 #include <windows.h>
+#include <sstream>
+#include <iomanip>
 
 int bcc_ver;
 int lnk_ver;
@@ -19,6 +21,57 @@ vector<string> keyWords;
 vector<UserFunc> userFuncs;
 
 static HMODULE linkerHMOD,runtimeHMOD;
+
+
+static string g_moduleLoadError;
+
+string getBlitzBinPath(){
+#ifdef _WIN64
+    return home + "/bin/x64";
+#else
+    return home + "/bin";
+#endif
+}
+
+static HMODULE loadBlitzModule(const char *moduleName){
+    const string path = getBlitzBinPath() + "/" + moduleName;
+    SetLastError(ERROR_SUCCESS);
+    HMODULE module = LoadLibraryA(path.c_str());
+    if(module) return module;
+
+    const DWORD errorCode = GetLastError();
+    char systemMessage[512] = {0};
+    FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                   0, errorCode, 0, systemMessage,
+                   static_cast<DWORD>(sizeof(systemMessage)), 0);
+
+    const DWORD attributes = GetFileAttributesA(path.c_str());
+    const bool fileExists = attributes != INVALID_FILE_ATTRIBUTES &&
+                            !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+
+    ostringstream message;
+    message << "Unable to load " << moduleName << ".\r\n"
+            << "Path: " << path << "\r\n"
+            << "Win32 error: " << errorCode << " (0x"
+            << hex << uppercase << errorCode << dec << ")\r\n";
+
+    if(fileExists && errorCode == ERROR_MOD_NOT_FOUND){
+        message << "The file exists, but Windows could not find one of its dependent DLLs.\r\n";
+    }else if(!fileExists){
+        message << "The requested DLL does not exist at this path.\r\n";
+    }else if(errorCode == ERROR_BAD_EXE_FORMAT){
+        message << "The DLL has an incompatible machine architecture.\r\n";
+    }
+
+    if(systemMessage[0]) message << "Windows: " << systemMessage;
+    g_moduleLoadError = message.str();
+    OutputDebugStringA((g_moduleLoadError + "\r\n").c_str());
+    return 0;
+}
+
+static const char *moduleLoadErrorText(){
+    return g_moduleLoadError.empty() ? "Windows did not provide a DLL loading error." : g_moduleLoadError.c_str();
+}
 
 static Type *typeof( int c ){
 	switch( c ){
@@ -277,16 +330,16 @@ const char *openLibs(){
 		home=string(p);
 	}
 
-	linkerHMOD=LoadLibrary( (home+"/bin/linker.dll").c_str() );
-	if( !linkerHMOD ) return "Unable to open linker.dll";
+	linkerHMOD=loadBlitzModule( "linker.dll" );
+	if( !linkerHMOD ) return moduleLoadErrorText();
 
 	typedef Linker *(_cdecl*GetLinker)();
 	GetLinker gl=(GetLinker)GetProcAddress( linkerHMOD,"linkerGetLinker" );
 	if( !gl ) return "Error in linker.dll";
 	linkerLib=gl();
 
-	runtimeHMOD=LoadLibrary( (home+"/bin/runtime.dll").c_str() );
-	if( !runtimeHMOD ) return "Unable to open runtime.dll";
+	runtimeHMOD=loadBlitzModule( "runtime.dll" );
+	if( !runtimeHMOD ) return moduleLoadErrorText();
 
 	typedef Runtime *(_cdecl*GetRuntime)();
 	GetRuntime gr=(GetRuntime)GetProcAddress( runtimeHMOD,"runtimeGetRuntime" );
