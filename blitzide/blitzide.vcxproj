@@ -180,6 +180,7 @@
     <ClCompile Include="about.cpp" />
     <ClCompile Include="BBRegisterDX.cpp" />
     <ClCompile Include="BlitzIDEOptions.cpp" />
+    <ClCompile Include="findreplace.cpp" />
     <ClCompile Include="SaveBB_BAK.cpp" />
     <ClCompile Include="blitzide.cpp" />
     <ClCompile Include="editor.cpp" />
