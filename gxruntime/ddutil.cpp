@@ -1,7 +1,9 @@
-﻿
+
 #include "std.h"
 #include "ddutil.h"
+#if !defined(_WIN64)
 #include "asmcoder.h"
+#endif
 #include "gxcanvas.h"
 #include "gxruntime.h"
 #include "gxgraphics.h"
@@ -14,7 +16,9 @@ extern gxRuntime *gx_runtime;
 #include "..\freeimage\freeimage.h"
 #endif
 
+#if !defined(_WIN64)
 static AsmCoder asm_coder;
+#endif
 
 static void calcShifts( unsigned mask,unsigned char *shr,unsigned char *shl ){
 	if( mask ){
@@ -24,23 +28,20 @@ static void calcShifts( unsigned mask,unsigned char *shr,unsigned char *shl ){
 }
 
 PixelFormat::~PixelFormat(){
-	if( plot_code ){
-		VirtualFree( plot_code,0,MEM_RELEASE );
-	}
+#if !defined(_WIN64)
+	if( plot_code ) VirtualFree( plot_code,0,MEM_RELEASE );
+#endif
 }
 
 void PixelFormat::setFormat( const DDPIXELFORMAT &pf ){
-	if( plot_code ){
-		VirtualFree( plot_code,0,MEM_RELEASE );
-	}
+#if !defined(_WIN64)
+	if( plot_code ) VirtualFree( plot_code,0,MEM_RELEASE );
+#endif
 
 	if( !(pf.dwFlags & DDPF_RGB) ){
 		memset( this,0,sizeof(*this) );
 		return;
 	}
-
-	plot_code=(char*)VirtualAlloc( 0,128,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE );
-	point_code=plot_code+64;
 
 	depth=pf.dwRGBBitCount;
 	amask=pf.dwRGBAlphaBitMask;
@@ -56,10 +57,20 @@ void PixelFormat::setFormat( const DDPIXELFORMAT &pf ){
 	calcShifts( rmask,&rshr,&rshl );rshr+=16;
 	calcShifts( gmask,&gshr,&gshl );gshr+=8;
 	calcShifts( bmask,&bshr,&bshl );
+#if !defined(_WIN64)
+	plot_code=(char*)VirtualAlloc( 0,128,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE );
+	if( !plot_code ){
+		point_code=0;
+		plot=0;
+		point=0;
+		return;
+	}
+	point_code=plot_code+64;
 	plot=(Plot)(void*)plot_code;
 	point=(Point)(void*)point_code;
 	asm_coder.CodePlot( plot_code,depth,amask,rmask,gmask,bmask );
 	asm_coder.CodePoint( point_code,depth,amask,rmask,gmask,bmask );
+#endif
 }
 
 // DX12 still uses gxCanvas as a CPU-side staging container, but the DX12

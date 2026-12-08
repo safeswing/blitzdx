@@ -5,6 +5,7 @@
 #include "gxlegacy_dx7.h"
 
 #include <string>
+#include <string.h>
 
 class gxGraphics;
 typedef IDirectDrawSurface7 ddSurf;
@@ -52,8 +53,35 @@ public:
 	unsigned toARGB( unsigned n )const{
 		return ( (n&amask)>>ashl<<ashr ) | ( (n&rmask)>>rshl<<rshr ) | ( (n&gmask)>>gshl<<gshr ) | ( (n&bmask)>>bshl<<bshr ) | argbfill;
 	}
-	void setPixel( void *p,unsigned n )const{ plot(p,n); }
-	unsigned getPixel( void *p )const{ return point(p); }
+	void setPixel( void *p,unsigned n )const{
+#if defined(_WIN64)
+		const unsigned value=fromARGB(n);
+		unsigned char *dst=(unsigned char*)p;
+		switch( depth ){
+		case 16:{ unsigned short v=(unsigned short)value; memcpy(dst,&v,sizeof(v)); break; }
+		case 24: dst[0]=(unsigned char)value; dst[1]=(unsigned char)(value>>8); dst[2]=(unsigned char)(value>>16); break;
+		case 32: memcpy(dst,&value,sizeof(value)); break;
+		default: dst[0]=(unsigned char)value; break;
+		}
+#else
+		plot(p,n);
+#endif
+	}
+	unsigned getPixel( void *p )const{
+#if defined(_WIN64)
+		const unsigned char *src=(const unsigned char*)p;
+		unsigned value=0;
+		switch( depth ){
+		case 16:{ unsigned short v=0; memcpy(&v,src,sizeof(v)); value=v; break; }
+		case 24: value=(unsigned)src[0]|((unsigned)src[1]<<8)|((unsigned)src[2]<<16); break;
+		case 32: memcpy(&value,src,sizeof(value)); break;
+		default: value=src[0]; break;
+		}
+		return toARGB(value);
+#else
+		return point(p);
+#endif
+	}
 };
 
 #endif

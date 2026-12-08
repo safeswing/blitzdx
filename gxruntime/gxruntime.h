@@ -55,7 +55,7 @@ private:
 	void restoreWindowState();
 
 	RECT t_rect;
-	int t_style;
+	LONG_PTR t_style;
 	std::string cmd_line;
 	gxRendererType requestedRenderer;
 	gxRendererType activeRenderer;

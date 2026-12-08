@@ -711,7 +711,7 @@ bool gxRuntime::execute( const string &cmd_line ){
 
 	SetForegroundWindow( GetDesktopWindow() );
 
-	return (int)ShellExecute( GetDesktopWindow(),0,cmd.c_str(),params.size() ? params.c_str() : 0,0,SW_SHOW )>32;
+	return reinterpret_cast<INT_PTR>(ShellExecute( GetDesktopWindow(),0,cmd.c_str(),params.size() ? params.c_str() : 0,0,SW_SHOW ))>32;
 }
 
 ///////////////
@@ -820,7 +820,7 @@ void gxRuntime::closeInput( gxInput *i ){
 /////////////////////////////////////////////////////
 // TIMER CALLBACK FOR AUTOREFRESH OF WINDOWED MODE //
 /////////////////////////////////////////////////////
-static void CALLBACK timerCallback( UINT id,UINT msg,DWORD user,DWORD dw1,DWORD dw2 ){
+static void CALLBACK timerCallback( UINT id,UINT msg,DWORD_PTR user,DWORD_PTR dw1,DWORD_PTR dw2 ){
 	if( gfx_mode ){
 		gxCanvas *f=runtime->graphics->getFrontCanvas();
 		if( f->getModify()!=mod_cnt ){
@@ -835,11 +835,11 @@ static void CALLBACK timerCallback( UINT id,UINT msg,DWORD user,DWORD dw1,DWORD 
 ////////////////////
 void gxRuntime::backupWindowState(){
 	GetWindowRect( hwnd,&t_rect );
-	t_style=GetWindowLong( hwnd,GWL_STYLE );
+	t_style=GetWindowLongPtr( hwnd,GWL_STYLE );
 }
 
 void gxRuntime::restoreWindowState(){
-	SetWindowLong( hwnd,GWL_STYLE,t_style );
+	SetWindowLongPtr( hwnd,GWL_STYLE,t_style );
 	SetWindowPos( 
 		hwnd,0,t_rect.left,t_rect.top,
 		t_rect.right-t_rect.left,t_rect.bottom-t_rect.top,
@@ -1024,11 +1024,11 @@ gxGraphics *gxRuntime::openGraphics( int w,int h,int d,int driver,int flags ){
 			}
 
 			if (border_mode == 1) {
-				SetWindowLong(hwnd, GWL_STYLE, WS_POPUP);
+				SetWindowLongPtr(hwnd, GWL_STYLE, WS_POPUP);
 				SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_SHOWWINDOW);
 			}
 			else {
-				SetWindowLong(hwnd, GWL_STYLE, ws);
+				SetWindowLongPtr(hwnd, GWL_STYLE, ws);
 				SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
 			}
 
@@ -1076,7 +1076,7 @@ gxGraphics *gxRuntime::openGraphics( int w,int h,int d,int driver,int flags ){
 	}else{
 		backupWindowState();
 
-		SetWindowLong( hwnd,GWL_STYLE,WS_VISIBLE|WS_POPUP );
+		SetWindowLongPtr( hwnd,GWL_STYLE,WS_VISIBLE|WS_POPUP );
 		SetWindowPos( hwnd,0,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_FRAMECHANGED );
 
 		ShowCursor( 0 );
@@ -1310,6 +1310,16 @@ static string toDir( string t ){
 	return t;
 }
 
+static string pointerToString( const void *value ){
+#if defined(_WIN64)
+	ostringstream stream;
+	stream << reinterpret_cast<ULONG_PTR>(value);
+	return stream.str();
+#else
+	return itoa( (int)reinterpret_cast<INT_PTR>(value) );
+#endif
+}
+
 string gxRuntime::systemProperty( const std::string &p ){
 	char buff[MAX_PATH+1];
 	string t=tolower(p);
@@ -1358,9 +1368,9 @@ string gxRuntime::systemProperty( const std::string &p ){
 	}else if (t == "appfile") {
 		if (GetModuleFileName(0, buff, MAX_PATH)) return buff; //without toDir, so we don't have the slash at the end
 	}else if( t=="apphwnd" ){
-		return itoa( (int)hwnd );
+		return pointerToString( hwnd );
 	}else if( t=="apphinstance" ){
-		return itoa( (int)hinst );
+		return pointerToString( hinst );
 	}else if( t=="windowsdir" ){
 		if( GetWindowsDirectory( buff,MAX_PATH ) ) return toDir( buff );
 	}else if( t=="systemdir" ){
@@ -1368,13 +1378,13 @@ string gxRuntime::systemProperty( const std::string &p ){
 	}else if( t=="tempdir" ){
 		if( GetTempPath( MAX_PATH,buff ) ) return toDir( buff );
 	}else if( t=="direct3d7" ){
-		if( graphics ) return itoa( (int)graphics->dir3d );
+		if( graphics ) return pointerToString( graphics->dir3d );
 	}else if( t=="direct3ddevice7" ){
-		if( graphics ) return itoa( (int)graphics->dir3dDev );
+		if( graphics ) return pointerToString( graphics->dir3dDev );
 	}else if( t=="directdraw7" ){
-		if( graphics ) return itoa( (int)graphics->dirDraw );
+		if( graphics ) return pointerToString( graphics->dirDraw );
 	}else if( t=="directinput7" ){
-		if( input ) return itoa( (int)input->dirInput );
+		if( input ) return pointerToString( input->dirInput );
 	}else if (t == "blitzversion") {
 		return itoa((VERSION & 0xffff) / 1000) + "." + itoa((VERSION & 0xffff) % 1000);
 	}
