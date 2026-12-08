@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <BlitzDXFMODCoreX64IncludeDir>$(MSBuildThisFileDirectory)..\fmod375\x64\inc</BlitzDXFMODCoreX64IncludeDir>
+    <BlitzDXFMODCoreX64LibraryDir>$(MSBuildThisFileDirectory)..\fmod375\x64\lib\x64</BlitzDXFMODCoreX64LibraryDir>
+    <BlitzDXFreeImageX64Dir>$(MSBuildThisFileDirectory)..\freeimage\Dist\x64</BlitzDXFreeImageX64Dir>
+    <BlitzDXFMODCoreX64ImportLibrary Condition="'$(Configuration)'=='Debug'">$(BlitzDXFMODCoreX64LibraryDir)\fmodL_vc.lib</BlitzDXFMODCoreX64ImportLibrary>
+    <BlitzDXFMODCoreX64ImportLibrary Condition="'$(Configuration)'!='Debug'">$(BlitzDXFMODCoreX64LibraryDir)\fmod_vc.lib</BlitzDXFMODCoreX64ImportLibrary>
+    <BlitzDXFMODCoreX64RuntimeDLL Condition="'$(Configuration)'=='Debug'">$(BlitzDXFMODCoreX64LibraryDir)\fmodL.dll</BlitzDXFMODCoreX64RuntimeDLL>
+    <BlitzDXFMODCoreX64RuntimeDLL Condition="'$(Configuration)'!='Debug'">$(BlitzDXFMODCoreX64LibraryDir)\fmod.dll</BlitzDXFMODCoreX64RuntimeDLL>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(BlitzDXFMODCoreX64IncludeDir);$(BlitzDXFreeImageX64Dir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>BLITZDX_X64_DEPENDENCIES_STAGED;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <AdditionalLibraryDirectories>$(BlitzDXFMODCoreX64LibraryDir);$(BlitzDXFreeImageX64Dir);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+    </Link>
+  </ItemDefinitionGroup>
+  <Target Name="ValidateBlitzDXX64Dependencies" BeforeTargets="PrepareForBuild" Condition="'$(Platform)'=='x64'">
+    <Error Condition="!Exists('$(BlitzDXFMODCoreX64IncludeDir)\fmod.h')" Text="BlitzDX X64 dependency missing: FMOD Core header fmod.h. Expected under fmod375\x64\inc." />
+    <Error Condition="!Exists('$(BlitzDXFMODCoreX64LibraryDir)\fmod_vc.lib')" Text="BlitzDX X64 dependency missing: FMOD Core x64 import library fmod_vc.lib." />
+    <Error Condition="!Exists('$(BlitzDXFMODCoreX64LibraryDir)\fmod.dll')" Text="BlitzDX X64 dependency missing: FMOD Core x64 runtime fmod.dll." />
+    <Error Condition="!Exists('$(BlitzDXFreeImageX64Dir)\FreeImage.h')" Text="BlitzDX X64 dependency missing: FreeImage x64 header." />
+    <Error Condition="!Exists('$(BlitzDXFreeImageX64Dir)\FreeImage.lib')" Text="BlitzDX X64 dependency missing: FreeImage x64 import library." />
+    <Error Condition="!Exists('$(BlitzDXFreeImageX64Dir)\FreeImage.dll')" Text="BlitzDX X64 dependency missing: FreeImage x64 runtime DLL." />
+  </Target>
+</Project>

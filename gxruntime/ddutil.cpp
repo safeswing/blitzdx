@@ -1,4 +1,4 @@
-
+﻿
 #include "std.h"
 #include "ddutil.h"
 #include "asmcoder.h"
@@ -8,7 +8,11 @@
 
 extern gxRuntime *gx_runtime;
 
+#if defined(_WIN64)
+#include "..\freeimage\Dist\x64\FreeImage.h"
+#else
 #include "..\freeimage\freeimage.h"
+#endif
 
 static AsmCoder asm_coder;
 
