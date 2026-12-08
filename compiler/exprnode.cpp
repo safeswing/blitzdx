@@ -4,6 +4,9 @@
 
 #include <math.h>
 #include <float.h>
+#ifdef _M_X64
+#include <xmmintrin.h>
+#endif
 
 //////////////////////////////////
 // Cast an expression to a type //
@@ -264,12 +267,22 @@ TNode *FloatConstNode::translate( Codegen *g ){
 int FloatConstNode::intValue(){
 	float flt=value;
 	int temp;
+#ifdef _M_IX86
 	_control87( _RC_NEAR|_PC_24|_EM_INVALID|_EM_ZERODIVIDE|_EM_OVERFLOW|_EM_UNDERFLOW|_EM_INEXACT|_EM_DENORMAL,0xfffff );
 	_asm{
 		fld [flt];
 		fistp [temp];
 	}
 	_control87( _CW_DEFAULT,0xfffff );
+#elif defined(_M_X64)
+	const unsigned int savedMxcsr = _mm_getcsr();
+	const unsigned int nearestMxcsr = (savedMxcsr & ~_MM_ROUND_MASK) | _MM_ROUND_NEAREST;
+	_mm_setcsr(nearestMxcsr);
+	temp = _mm_cvtss_si32(_mm_set_ss(flt));
+	_mm_setcsr(savedMxcsr);
+#else
+	temp = static_cast<int>(nearbyintf(flt));
+#endif
 	return temp;
 }
 
