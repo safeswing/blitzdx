@@ -1,0 +1,131 @@
+diff --git a/blitz3d/blitz3d.vcxproj b/blitz3d/blitz3d.vcxproj
+index 0000000..0000000 100644
+--- a/blitz3d/blitz3d.vcxproj
++++ b/blitz3d/blitz3d.vcxproj
+@@ -40,7 +40,13 @@
+   <PropertyGroup Label="Configuration" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
++    <ConfigurationType>StaticLibrary</ConfigurationType>
+     <PlatformToolset>v145</PlatformToolset>
++    <UseOfMfc>false</UseOfMfc>
++    <CharacterSet>MultiByte</CharacterSet>
+   </PropertyGroup>
+   <PropertyGroup Label="Configuration" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
++    <ConfigurationType>StaticLibrary</ConfigurationType>
+     <PlatformToolset>v145</PlatformToolset>
++    <UseOfMfc>false</UseOfMfc>
++    <CharacterSet>MultiByte</CharacterSet>
+   </PropertyGroup>
+   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+@@ -55,4 +61,17 @@
+     <Import Project="$(VCTargetsPath)Microsoft.Cpp.UpgradeFromVC60.props" />
+   </ImportGroup>
++  <ImportGroup Condition="'$(Platform)'=='x64'" Label="PropertySheets">
++    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
++  </ImportGroup>
+   <PropertyGroup Label="UserMacros" />
++  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
++    <OutDir>.\x64\Debug\</OutDir>
++    <IntDir>.\x64\Debug\</IntDir>
++    <LinkIncremental>true</LinkIncremental>
++  </PropertyGroup>
++  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
++    <OutDir>.\x64\Release\</OutDir>
++    <IntDir>.\x64\Release\</IntDir>
++    <LinkIncremental>false</LinkIncremental>
++  </PropertyGroup>
+   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+@@ -146,4 +157,79 @@
+     </Lib>
+   </ItemDefinitionGroup>
++  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
++    <ClCompile>
++      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
++      <InlineFunctionExpansion>Default</InlineFunctionExpansion>
++      <FunctionLevelLinking>false</FunctionLevelLinking>
++      <Optimization>Disabled</Optimization>
++      <SuppressStartupBanner>true</SuppressStartupBanner>
++      <WarningLevel>TurnOffAllWarnings</WarningLevel>
++      <MinimalRebuild>false</MinimalRebuild>
++      <PreprocessorDefinitions>_DEBUG;PRO;_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
++      <PrecompiledHeader>NotUsing</PrecompiledHeader>
++      <ObjectFileName>$(IntDir)</ObjectFileName>
++      <ProgramDataBaseFileName>$(IntDir)</ProgramDataBaseFileName>
++      <BasicRuntimeChecks>EnableFastChecks</BasicRuntimeChecks>
++      <AdditionalIncludeDirectories>..\freetype\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
++    </ClCompile>
++    <ResourceCompile>
++      <Culture>0x0409</Culture>
++      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
++    </ResourceCompile>
++    <Bscmake>
++      <SuppressStartupBanner>true</SuppressStartupBanner>
++      <OutputFile>$(IntDir)blitz3d.bsc</OutputFile>
++    </Bscmake>
++    <Lib>
++      <SuppressStartupBanner>true</SuppressStartupBanner>
++      <OutputFile>$(OutDir)blitz3d.lib</OutputFile>
++    </Lib>
++  </ItemDefinitionGroup>
++  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
++    <ClCompile>
++      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
++      <InlineFunctionExpansion>AnySuitable</InlineFunctionExpansion>
++      <FunctionLevelLinking>false</FunctionLevelLinking>
++      <Optimization>MaxSpeed</Optimization>
++      <SuppressStartupBanner>true</SuppressStartupBanner>
++      <WarningLevel>TurnOffAllWarnings</WarningLevel>
++      <IntrinsicFunctions>true</IntrinsicFunctions>
++      <FavorSizeOrSpeed>Speed</FavorSizeOrSpeed>
++      <StringPooling>true</StringPooling>
++      <PreprocessorDefinitions>NDEBUG;PRO;_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
++      <PrecompiledHeader>NotUsing</PrecompiledHeader>
++      <ObjectFileName>$(IntDir)</ObjectFileName>
++      <ProgramDataBaseFileName>$(IntDir)</ProgramDataBaseFileName>
++      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
++      <CompileAsManaged>false</CompileAsManaged>
++      <CompileAsWinRT>false</CompileAsWinRT>
++      <OmitFramePointers>false</OmitFramePointers>
++      <EnableFiberSafeOptimizations>false</EnableFiberSafeOptimizations>
++      <WholeProgramOptimization>false</WholeProgramOptimization>
++      <BufferSecurityCheck>false</BufferSecurityCheck>
++      <ControlFlowGuard>false</ControlFlowGuard>
++      <EnableParallelCodeGeneration>true</EnableParallelCodeGeneration>
++      <EnableEnhancedInstructionSet>NotSet</EnableEnhancedInstructionSet>
++      <FloatingPointExceptions>false</FloatingPointExceptions>
++      <CreateHotpatchableImage>false</CreateHotpatchableImage>
++      <EnforceTypeConversionRules>false</EnforceTypeConversionRules>
++      <RuntimeTypeInfo>true</RuntimeTypeInfo>
++      <OpenMPSupport>false</OpenMPSupport>
++      <MinimalRebuild>false</MinimalRebuild>
++      <AdditionalIncludeDirectories>..\freetype\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
++    </ClCompile>
++    <ResourceCompile>
++      <Culture>0x0409</Culture>
++      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
++    </ResourceCompile>
++    <Bscmake>
++      <SuppressStartupBanner>true</SuppressStartupBanner>
++      <OutputFile>$(IntDir)blitz3d.bsc</OutputFile>
++    </Bscmake>
++    <Lib>
++      <SuppressStartupBanner>true</SuppressStartupBanner>
++      <OutputFile>$(OutDir)blitz3d.lib</OutputFile>
++    </Lib>
++  </ItemDefinitionGroup>
+   <ItemGroup>
+     <ClCompile Include="animation.cpp" />
+diff --git a/blitz3dx.sln b/blitz3dx.sln
+index 0000000..0000000 100644
+--- a/blitz3dx.sln
++++ b/blitz3dx.sln
+@@ -149,5 +149,7 @@
+ 		{2023B196-BA03-41D1-A771-EC49D27E48AD}.Debug|x64.ActiveCfg = Debug|Win32
+ 		{2023B196-BA03-41D1-A771-EC49D27E48AD}.Release|x64.ActiveCfg = Release|Win32
+-		{60BB991F-8721-4A17-9F70-79D0EE5507FA}.Debug|x64.ActiveCfg = Debug|Win32
+-		{60BB991F-8721-4A17-9F70-79D0EE5507FA}.Release|x64.ActiveCfg = Release|Win32
++		{60BB991F-8721-4A17-9F70-79D0EE5507FA}.Debug|x64.ActiveCfg = Debug|x64
++		{60BB991F-8721-4A17-9F70-79D0EE5507FA}.Debug|x64.Build.0 = Debug|x64
++		{60BB991F-8721-4A17-9F70-79D0EE5507FA}.Release|x64.ActiveCfg = Release|x64
++		{60BB991F-8721-4A17-9F70-79D0EE5507FA}.Release|x64.Build.0 = Release|x64
+ 		{2216011C-F754-4EA0-A1C6-E95AC41FB9B8}.Debug|x64.ActiveCfg = Debug|Win32
+*** End Patch
