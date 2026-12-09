@@ -1,0 +1,38 @@
+diff --git a/gxruntime/ddutil.cpp b/gxruntime/ddutil.cpp
+--- a/gxruntime/ddutil.cpp
++++ b/gxruntime/ddutil.cpp
+@@ -481,8 +481,7 @@ ddSurf *ddUtil::loadSurface( const std::string &f,int flags,gxGraphics *gfx ){
+ 	FreeImage_Initialise();
+ 	FREE_IMAGE_FORMAT fmt=FreeImage_GetFileType( f.c_str(),f.size() );
+ 	if( fmt==FIF_UNKNOWN ){
+-		int n=f.find( "." );if( n==string::npos ) return 0;
+-		fmt=FreeImage_GetFileTypeFromExt( f.substr(n+1).c_str() );
++		fmt=FreeImage_GetFIFFromFilename( f.c_str() );
+ 		if( fmt==FIF_UNKNOWN ) return 0;
+ 	}
+ 	FIBITMAP *t_dib=FreeImage_Load( fmt,f.c_str(),0 );
+diff --git a/gxruntime/gxruntime.cpp b/gxruntime/gxruntime.cpp
+--- a/gxruntime/gxruntime.cpp
++++ b/gxruntime/gxruntime.cpp
+@@ -1350,15 +1350,19 @@ int gxRuntime::callDll( const std::string &dll,const std::string &func,const voi
+ 		fun_it=t->funcs.insert( make_pair( func,f ) ).first;
+ 	}
+ 
++	#if !defined(_WIN64)
+ 	static void *save_esp;
+ 
+ 	_asm{
+ 		mov	[save_esp],esp
+ 	};
++	#endif
+ 
+ 	int n=fun_it->second( in,in_sz,out,out_sz );
+ 
++	#if !defined(_WIN64)
+ 	_asm{
+ 		mov esp,[save_esp]
+ 	};
++	#endif
+ 
+ 	return n;
+ }

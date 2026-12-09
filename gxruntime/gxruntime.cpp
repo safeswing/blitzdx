@@ -1420,17 +1420,21 @@ int gxRuntime::callDll( const std::string &dll,const std::string &func,const voi
 		fun_it=t->funcs.insert( make_pair( func,f ) ).first;
 	}
 
+	#if !defined(_WIN64)
 	static void *save_esp;
 
 	_asm{
 		mov	[save_esp],esp
 	};
+	#endif
 
 	int n=fun_it->second( in,in_sz,out,out_sz );
 
+	#if !defined(_WIN64)
 	_asm{
 		mov esp,[save_esp]
 	};
+	#endif
 
 	return n;
 }
