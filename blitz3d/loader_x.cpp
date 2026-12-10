@@ -7,6 +7,7 @@
 #include "pivot.h"
 
 #if defined(_WIN64)
+#include <d3d9.h> // Supplies Direct3D 9 types required by D3DX9Xof.h.
 #include <D3DX9Xof.h>
 #include "minidx9/include/rmxfguid.h"
 #include "minidx9/include/rmxftmpl.h"
