@@ -8,6 +8,9 @@
 
 #include <string.h>
 #include <sstream>
+#if defined(_WIN64)
+#include <mmsystem.h>
+#endif
 
 #include "../gxruntime/gxutf8.h"
 
@@ -389,6 +392,10 @@ void gxRuntime::moveMouse( int x,int y ){
 // WINDOW PROC //
 /////////////////
 LRESULT gxRuntime::windowProc( HWND hwnd,UINT msg,WPARAM wparam,LPARAM lparam ){
+
+#if defined(_WIN64)
+	if( msg==MM_MCINOTIFY && audio && audio->handleCDNotify( static_cast<unsigned int>(wparam),static_cast<unsigned int>(lparam) ) ) return 0;
+#endif
 
 	if( busy ){
 		return DefWindowProc( hwnd,msg,wparam,lparam );

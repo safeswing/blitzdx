@@ -18,6 +18,7 @@ public:
 	gxAudio( gxRuntime *runtime );
 #if defined(_WIN64)
     bool isInitialized() const;
+    bool handleCDNotify(unsigned int status, unsigned int deviceId);
 #endif
 	~gxAudio();
 

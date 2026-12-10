@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <mmsystem.h>
 
 // FMOD Core 2.04 import library. The project working directory for
 // bbruntime_dll is its own directory, so ..\fmod375 resolves to the repo root.
@@ -220,6 +221,233 @@ namespace
         FMOD_SOUND* stream;
         FMOD_CHANNEL* channel;
     };
+
+    class CDChannel : public gxChannel
+    {
+    public:
+        explicit CDChannel(gxRuntime* owner)
+            : runtime(owner), deviceId(0), trackCount(0), track(0),
+              mode(gxAudio::CD_MODE_ONCE), playing(false), paused(false)
+        {
+        }
+
+        ~CDChannel()
+        {
+            stop();
+            closeDevice();
+        }
+
+        bool play(int requestedTrack, int requestedMode)
+        {
+            if (!openDevice()) return false;
+            stop();
+
+            if (requestedTrack < 1 || requestedTrack > 255) return false;
+
+            DWORD mediaPresent = 0;
+            DWORD count = 0;
+            if (!queryStatus(MCI_STATUS_MEDIA_PRESENT, 0, 0, mediaPresent) || !mediaPresent)
+                return false;
+            if (!queryStatus(MCI_STATUS_NUMBER_OF_TRACKS, 0, 0, count))
+                return false;
+            if (requestedTrack > static_cast<int>(count)) return false;
+            if (!isAudioTrack(requestedTrack)) return false;
+
+            trackCount = static_cast<int>(count);
+            track = requestedTrack;
+            mode = requestedMode;
+            if (mode != gxAudio::CD_MODE_LOOP && mode != gxAudio::CD_MODE_ALL)
+                mode = gxAudio::CD_MODE_ONCE;
+
+            return startPlayback();
+        }
+
+        bool handleNotify(unsigned int status, unsigned int notifiedDevice)
+        {
+            if (!deviceId || notifiedDevice != static_cast<unsigned int>(deviceId))
+                return false;
+
+            // Stop/new-track commands cancel an earlier MCI notification. Ignore
+            // those stale callbacks so they cannot overwrite a newer play request.
+            if (status == MCI_NOTIFY_ABORTED || status == MCI_NOTIFY_SUPERSEDED)
+                return true;
+
+            if (status == MCI_NOTIFY_SUCCESSFUL)
+            {
+                if (playing && !paused && mode == gxAudio::CD_MODE_LOOP && startPlayback())
+                    return true;
+                playing = false;
+                paused = false;
+                return true;
+            }
+
+            if (status == MCI_NOTIFY_FAILURE)
+            {
+                playing = false;
+                paused = false;
+                return true;
+            }
+
+            return true;
+        }
+
+        void stop()
+        {
+            if (deviceId && playing)
+                mciSendCommandA(deviceId, MCI_STOP, MCI_WAIT, 0);
+            playing = false;
+            paused = false;
+        }
+
+        void setPaused(bool value)
+        {
+            if (!deviceId || !playing || paused == value) return;
+
+            const UINT command = value ? MCI_PAUSE : MCI_RESUME;
+            if (mciSendCommandA(deviceId, command, MCI_WAIT, 0) == 0)
+                paused = value;
+        }
+
+        void setPitch(int) {}
+
+        void setVolume(float)
+        {
+            // The Windows MCI CD-audio command set has no per-drive volume control.
+        }
+
+        void setPan(float) {}
+        void set3d(const float[3], const float[3]) {}
+
+        bool isPlaying()
+        {
+            if (!deviceId || !playing) return false;
+            if (paused) return true;
+
+            DWORD currentMode = 0;
+            if (!queryStatus(MCI_STATUS_MODE, 0, 0, currentMode))
+            {
+                playing = false;
+                paused = false;
+                return false;
+            }
+
+            if (currentMode == MCI_MODE_PLAY) return true;
+            if (currentMode == MCI_MODE_PAUSE)
+            {
+                paused = true;
+                return true;
+            }
+
+            playing = false;
+            paused = false;
+            return false;
+        }
+
+    private:
+        bool openDevice()
+        {
+            if (deviceId) return true;
+
+            MCI_OPEN_PARMSA openParams = {};
+            openParams.lpstrDeviceType = "cdaudio";
+            if (mciSendCommandA(0, MCI_OPEN,
+                MCI_OPEN_TYPE | MCI_WAIT,
+                reinterpret_cast<DWORD_PTR>(&openParams)) != 0)
+                return false;
+
+            deviceId = openParams.wDeviceID;
+
+            MCI_SET_PARMS setParams = {};
+            setParams.dwTimeFormat = MCI_FORMAT_TMSF;
+            if (mciSendCommandA(deviceId, MCI_SET,
+                MCI_SET_TIME_FORMAT | MCI_WAIT,
+                reinterpret_cast<DWORD_PTR>(&setParams)) != 0)
+            {
+                closeDevice();
+                return false;
+            }
+
+            return true;
+        }
+
+        void closeDevice()
+        {
+            if (deviceId)
+                mciSendCommandA(deviceId, MCI_CLOSE, MCI_WAIT, 0);
+            deviceId = 0;
+            trackCount = 0;
+        }
+
+        bool queryStatus(DWORD item, DWORD extraFlags, DWORD trackNumber, DWORD& value) const
+        {
+            if (!deviceId) return false;
+
+            MCI_STATUS_PARMS statusParams = {};
+            statusParams.dwItem = item;
+            statusParams.dwTrack = trackNumber;
+            const DWORD flags = MCI_STATUS_ITEM | extraFlags | MCI_WAIT;
+            if (mciSendCommandA(deviceId, MCI_STATUS, flags,
+                reinterpret_cast<DWORD_PTR>(&statusParams)) != 0)
+                return false;
+
+            value = statusParams.dwReturn;
+            return true;
+        }
+
+        bool isAudioTrack(int requestedTrack) const
+        {
+            DWORD trackType = 0;
+            return queryStatus(MCI_CDA_STATUS_TYPE_TRACK, MCI_TRACK,
+                static_cast<DWORD>(requestedTrack), trackType) &&
+                trackType == MCI_CDA_TRACK_AUDIO;
+        }
+
+        bool startPlayback()
+        {
+            if (!deviceId || track < 1 || track > trackCount) return false;
+
+            MCI_PLAY_PARMS playParams = {};
+            playParams.dwFrom = MCI_MAKE_TMSF(static_cast<BYTE>(track), 0, 0, 0);
+            DWORD flags = MCI_FROM;
+
+            // ONCE and LOOP stop at the next track boundary. ALL omits MCI_TO
+            // and therefore continues from the selected track to the disc end.
+            if (mode != gxAudio::CD_MODE_ALL && track < trackCount)
+            {
+                playParams.dwTo = MCI_MAKE_TMSF(static_cast<BYTE>(track + 1), 0, 0, 0);
+                flags |= MCI_TO;
+            }
+
+            if (runtime && runtime->hwnd)
+            {
+                playParams.dwCallback = reinterpret_cast<DWORD_PTR>(runtime->hwnd);
+                flags |= MCI_NOTIFY;
+            }
+
+            if (mciSendCommandA(deviceId, MCI_PLAY, flags,
+                reinterpret_cast<DWORD_PTR>(&playParams)) != 0)
+            {
+                playing = false;
+                paused = false;
+                return false;
+            }
+
+            playing = true;
+            paused = false;
+            return true;
+        }
+
+        gxRuntime* runtime;
+        MCIDEVICEID deviceId;
+        int trackCount;
+        int track;
+        int mode;
+        bool playing;
+        bool paused;
+    };
+
+    static CDChannel* cdChannel = 0;
+
 }
 
 gxAudio::gxAudio(gxRuntime* r) : runtime(r), system(0)
@@ -259,6 +487,8 @@ gxAudio::gxAudio(gxRuntime* r) : runtime(r), system(0)
     soundChannels.clear();
     soundChannels.resize(4096, 0);
     next_chan = 0;
+    cdChannel = new CDChannel(runtime);
+    channels.push_back(cdChannel);
 }
 
 bool gxAudio::isInitialized() const
@@ -271,6 +501,7 @@ gxAudio::~gxAudio()
     for (size_t i = 0; i < channels.size(); ++i)
         delete channels[i];
     channels.clear();
+    cdChannel = 0;
     songs.clear();
     soundChannels.clear();
 
@@ -421,8 +652,11 @@ gxChannel* gxAudio::playFile(const std::string& filename, bool use_3d, int mode)
 
 gxChannel* gxAudio::playCDTrack(int track, int mode)
 {
-    (void)track;
-    (void)mode;
-    // FMOD Core 2.04 has no direct CD-track playback API.
-    return 0;
+    if (!cdChannel || !cdChannel->play(track, mode)) return 0;
+    return cdChannel;
+}
+
+bool gxAudio::handleCDNotify(unsigned int status, unsigned int deviceId)
+{
+    return cdChannel ? cdChannel->handleNotify(status, deviceId) : false;
 }

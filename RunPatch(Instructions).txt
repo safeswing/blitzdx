@@ -1,0 +1,9 @@
+in visual studio 2026
+open Developer Powershell 
+then type "Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force"
+if there is a patch (ps1) or (patch) then
+run ".\[PatchNameCurrent]" 
+
+Commands (Required)
+1. ""Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force"
+2. ".\[PatchNameCurrent]" 
