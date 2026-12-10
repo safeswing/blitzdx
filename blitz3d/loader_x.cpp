@@ -1,5 +1,11 @@
 
+#if defined(_WIN64)
+#define BLITZDX_XFILE_X64_TRANSLATION_UNIT
+#endif
 #include "std.h"
+#if defined(_WIN64)
+#undef BLITZDX_XFILE_X64_TRANSLATION_UNIT
+#endif
 
 #include "loader_x.h"
 #include "meshmodel.h"
