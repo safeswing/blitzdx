@@ -78,13 +78,13 @@
     <TargetName>runtime</TargetName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <OutDir>..\_release\x64\bin\</OutDir>
+    <OutDir>..\_release\bin\x64\</OutDir>
     <IntDir>.\x64\Debug\</IntDir>
     <LinkIncremental>false</LinkIncremental>
     <TargetName>runtime</TargetName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <OutDir>..\_release\x64\bin\</OutDir>
+    <OutDir>..\_release\bin\x64\</OutDir>
     <IntDir>.\x64\Release\</IntDir>
     <LinkIncremental>false</LinkIncremental>
     <TargetName>runtime</TargetName>
@@ -215,7 +215,7 @@
       <LinkDLL>true</LinkDLL>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <SubSystem>Console</SubSystem>
-      <OutputFile>..\_release\x64\bin\runtime.dll</OutputFile>
+      <OutputFile>..\_release\bin\x64\runtime.dll</OutputFile>
       <ImportLibrary>.\x64\Debug\runtime.lib</ImportLibrary>
       <AdditionalDependencies>wsock32.lib;amstrmid.lib;winmm.lib;dxguid.lib;ddraw.lib;dsound.lib;dinput8.lib;odbc32.lib;odbccp32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
@@ -242,7 +242,7 @@
       <SuppressStartupBanner>true</SuppressStartupBanner>
       <LinkDLL>true</LinkDLL>
       <SubSystem>Windows</SubSystem>
-      <OutputFile>..\_release\x64\bin\runtime.dll</OutputFile>
+      <OutputFile>..\_release\bin\x64\runtime.dll</OutputFile>
       <ImportLibrary>.\x64\Release\runtime.lib</ImportLibrary>
       <AdditionalDependencies>wsock32.lib;amstrmid.lib;winmm.lib;dxguid.lib;ddraw.lib;dsound.lib;dinput8.lib;odbc32.lib;odbccp32.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <GenerateDebugInformation>false</GenerateDebugInformation>
