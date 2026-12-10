@@ -7,22 +7,30 @@
 #include "gxsound.h"
 
 class gxRuntime;
-struct FSOUND_SAMPLE;
+#if defined(_WIN64)
+struct FMOD_SYSTEM;
+#endif
 
 class gxAudio{
 public:
 	gxRuntime *runtime;
 
 	gxAudio( gxRuntime *runtime );
+#if defined(_WIN64)
+    bool isInitialized() const;
+#endif
 	~gxAudio();
 
-	gxChannel *play( FSOUND_SAMPLE *sample );
-	gxChannel *play3d( FSOUND_SAMPLE *sample,const float pos[3],const float vel[3] );
+	gxChannel *play( gxAudioSample *sample );
+	gxChannel *play3d( gxAudioSample *sample,const float pos[3],const float vel[3] );
 
 	void pause();
 	void resume();
 
 private:
+#if defined(_WIN64)
+    FMOD_SYSTEM *system;
+#endif
 
 	/***** GX INTERFACE *****/
 public:

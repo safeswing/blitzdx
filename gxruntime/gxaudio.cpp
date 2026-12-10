@@ -1,3 +1,6 @@
+#if defined(_WIN64)
+#include "gxaudio_fmod2.inl"
+#else
 
 #include "std.h"
 #include "gxaudio.h"
@@ -272,3 +275,5 @@ gxChannel *gxAudio::playCDTrack( int track,int mode ){
 	cdChannel->play( track,mode );
 	return cdChannel;
 }
+
+#endif // _WIN64

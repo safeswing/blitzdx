@@ -1,3 +1,6 @@
+#if defined(_WIN64)
+#include "gxsound_fmod2.inl"
+#else
 
 #include "std.h"
 #include "gxsound.h"
@@ -48,3 +51,5 @@ void gxSound::setPan( float pan ){
 	defs_valid=false;
 }
 
+
+#endif // _WIN64

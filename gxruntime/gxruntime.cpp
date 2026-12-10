@@ -772,8 +772,16 @@ void gxRuntime::setPointerVisible( bool vis ){
 // AUDIO SETUP //
 /////////////////
 gxAudio *gxRuntime::openAudio( int flags ){
+#if defined(_WIN64)
 	if( audio ) return 0;
-
+	audio=d_new gxAudio( this );
+	if( !audio->isInitialized() ){
+		delete audio;
+		audio=0;
+		return 0;
+	}
+#else
+	if( audio ) return 0;
 	int f_flags=
 		FSOUND_INIT_GLOBALFOCUS|
 		FSOUND_INIT_USEDEFAULTMIDISYNTH;
@@ -784,8 +792,10 @@ gxAudio *gxRuntime::openAudio( int flags ){
 	}
 
 	audio=d_new gxAudio( this );
+#endif
 	return audio;
 }
+
 
 void gxRuntime::closeAudio( gxAudio *a ){
 	if( !audio || audio!=a ) return;

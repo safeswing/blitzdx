@@ -2,7 +2,11 @@
 #ifndef STD_H
 #define STD_H
 
+#if defined(_WIN64)
+#include "../fmod375/x64/inc/fmod.h"
+#else
 #include "..//fmod375/include/fmod.h"
+#endif
 
 #include "../config/config.h"
 #include "../stdutil/stdutil.h"
