@@ -249,6 +249,7 @@
     <ClCompile Include="basic.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Use</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Use</PrecompiledHeader>
+      <PrecompiledHeaderFile Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">std.h</PrecompiledHeaderFile>
     </ClCompile>
     <ClCompile Include="bbaudio.cpp" />
     <ClCompile Include="bbbank.cpp" />
