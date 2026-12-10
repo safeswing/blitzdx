@@ -1,11 +1,18 @@
 
 #include "std.h"
-#include <d3d.h> // D3DMATRIX used by the legacy .X animation importer.
+
 #include "loader_x.h"
 #include "meshmodel.h"
 #include "animation.h"
 #include "pivot.h"
 
+#if defined(_WIN64)
+#include <D3DX9Xof.h>
+#include "minidx9/include/rmxfguid.h"
+#include "minidx9/include/rmxftmpl.h"
+#include "loader_x_x64.inl"
+#else
+#include <d3d.h> // D3DMATRIX used by the legacy Win32 .X importer.
 #include "minidx9/include/dxfile.h"
 #include "minidx9/include/rmxfguid.h"
 #include "minidx9/include/rmxftmpl.h"
@@ -384,3 +391,4 @@ MeshModel *Loader_X::load( const string &filename,const Transform &t,int hint ){
 	frames_map.clear();
 	return e;
 }
+#endif // _WIN64

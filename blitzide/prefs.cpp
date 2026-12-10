@@ -19,6 +19,9 @@ void Prefs::open(){
 
 	homeDir=p;
 
+    editorFontResourcePath=homeDir+"/cfg/cascadia.code-pl.ttf";
+    editorFontResourceLoaded=(AddFontResourceExA(editorFontResourcePath.c_str(),FR_PRIVATE,0)!=0);
+
 	setDefault();
 
 	bool prg_windowed;
@@ -42,7 +45,9 @@ void Prefs::open(){
 			string s;int h;in>>s;in>>h;
 			t=t.substr( 5 );
 			if( t=="editor" ){
-				font_editor=s;font_editor_height=h;
+				font_editor=s;
+                if(font_editor=="blitz" && editorFontResourceLoaded) font_editor="CascadiaCodePL";
+                font_editor_height=h;
 			}else if( t=="tabs" ){
 				font_tabs=s;font_tabs_height=h;
 			}else if( t=="debug" ){
@@ -100,10 +105,17 @@ void Prefs::open(){
 	// choices explicitly saved by the updated IDE.
 	if( !rendererExplicit || (renderer!="directx7" && renderer!="directx12") )
 		renderer="directx12";
+	if(font_editor=="CascadiaCodePL" && !editorFontResourceLoaded) font_editor="blitz";
 	createFonts();
 }
 
 void Prefs::close(){
+
+    if(editorFontResourceLoaded){
+        editFont.DeleteObject();
+        RemoveFontResourceExA(editorFontResourcePath.c_str(),FR_PRIVATE,0);
+        editorFontResourceLoaded=false;
+    }
 
 	ofstream out( (homeDir+"/cfg/blitzide.prefs").c_str() );
 	if( !out.good() ) return;
@@ -157,6 +169,7 @@ void Prefs::setDefault(){
 	font_editor="blitz";
 	font_editor_height=12;
 #endif
+	if(editorFontResourceLoaded) font_editor="CascadiaCodePL";
 	font_tabs="verdana";
 	font_tabs_height=8;
 	font_debug="verdana";
@@ -215,7 +228,9 @@ void Prefs::createFonts(){
 	debugFont.Detach();
 	conFont.Detach();
 
-	editFont.CreatePointFont( font_editor_height*10,font_editor.c_str() );
+	string editorFace=font_editor;
+    if(editorFace=="CascadiaCodePL") editorFace="Cascadia Code PL";
+    editFont.CreatePointFont( font_editor_height*10,editorFace.c_str() );
 	tabsFont.CreatePointFont( font_tabs_height*10,font_tabs.c_str() );
 	debugFont.CreatePointFont( font_debug_height*10,font_debug.c_str() );
 	conFont.CreatePointFont( 80,"courier" );

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="..\packages\Microsoft.Direct3D.D3D12.1.620.2\build\native\Microsoft.Direct3D.D3D12.props" Condition="Exists('..\packages\Microsoft.Direct3D.D3D12.1.620.2\build\native\Microsoft.Direct3D.D3D12.props')" />
   <ItemGroup Label="ProjectConfigurations">
@@ -252,7 +252,8 @@
     <PostBuildEvent>
       <Command>if not exist "$(OutDir)" mkdir "$(OutDir)"
 copy /Y "$(BlitzDXFreeImageX64Dir)\FreeImage.dll" "$(OutDir)FreeImage.dll"
-copy /Y "$(BlitzDXFMODCoreX64RuntimeDLL)" "$(OutDir)"</Command>
+copy /Y "$(BlitzDXFMODCoreX64RuntimeDLL)" "$(OutDir)"
+copy /Y "..\packages\Microsoft.DXSDK.D3DX.9.29.952.8\build\native\release\bin\x64\D3DX9_43.dll" "$(OutDir)D3DX9_43.dll"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -269,7 +270,8 @@ copy /Y "$(BlitzDXFMODCoreX64RuntimeDLL)" "$(OutDir)"</Command>
     <Image Include="bbexe.ico" />
   </ItemGroup>
   <ItemGroup>
-    <Library Include="..\blitz3d\minidx9\lib\d3dxof.lib" />
+    <Library Include="..\blitz3d\minidx9\lib\d3dxof.lib" Condition="'$(Platform)'!='x64'" />
+    <Library Include="..\packages\Microsoft.DXSDK.D3DX.9.29.952.8\build\native\release\lib\x64\d3dx9.lib" Condition="'$(Platform)'=='x64'" />
     <Library Include="..\fmod375\lib\fmodvc.lib" Condition="'$(Platform)'!='x64'" />
     <Library Include="..\freeimage\Dist\x64\FreeImage.lib" Condition="'$(Platform)'=='x64'" />
     <Library Include="$(BlitzDXFMODCoreX64ImportLibrary)" Condition="'$(Platform)'=='x64'" />
