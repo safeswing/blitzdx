@@ -13,6 +13,41 @@
 namespace blitzdx {
 namespace linker {
 
+enum X64NativeUnwindOperation {
+    X64_UWOP_PUSH_NONVOL = 0,
+    X64_UWOP_ALLOC_LARGE = 1,
+    X64_UWOP_ALLOC_SMALL = 2,
+    X64_UWOP_SET_FPREG = 3
+};
+
+struct X64NativeUnwindCode {
+    union {
+        struct {
+            UCHAR CodeOffset;
+            UCHAR UnwindOp : 4;
+            UCHAR OpInfo : 4;
+        } Code;
+        USHORT FrameOffset;
+    };
+};
+
+struct X64NativeUnwindInfo {
+    UCHAR Version : 3;
+    UCHAR Flags : 5;
+    UCHAR SizeOfProlog;
+    UCHAR CountOfCodes;
+    UCHAR FrameRegister : 4;
+    UCHAR FrameOffset : 4;
+    X64NativeUnwindCode UnwindCode[1];
+};
+
+static_assert(sizeof(X64NativeUnwindCode) == 2,
+              "Windows x64 unwind-code slot must be exactly two bytes");
+static_assert(offsetof(X64NativeUnwindInfo, UnwindCode) == 4,
+              "Windows x64 unwind-info header must be exactly four bytes");
+static_assert(sizeof(RUNTIME_FUNCTION) == 12,
+              "Windows x64 RUNTIME_FUNCTION must be exactly twelve bytes");
+
 static inline std::size_t x64AlignUp4(std::size_t value) {
     return (value + 3u) & ~static_cast<std::size_t>(3u);
 }
@@ -22,11 +57,11 @@ static inline bool x64UnwindCodeSlots(std::uint32_t frameBytes, std::size_t *slo
 
     // Every generated function pushes RBP and establishes RBP = RSP.
     // A nonzero local frame is allocated by one SUB RSP, imm32 instruction.
-    std::size_t count = 2; // UWOP_SET_FPREG and UWOP_PUSH_NONVOL.
+    std::size_t count = 2; // SET_FPREG and PUSH_NONVOL.
     if (frameBytes != 0) {
-        if (frameBytes <= 128u) count += 1;           // UWOP_ALLOC_SMALL.
-        else if (frameBytes <= 0x7FFF8u) count += 2;  // UWOP_ALLOC_LARGE, OpInfo 0.
-        else count += 3;                              // UWOP_ALLOC_LARGE, OpInfo 1.
+        if (frameBytes <= 128u) count += 1;           // ALLOC_SMALL.
+        else if (frameBytes <= 0x7FFF8u) count += 2;  // ALLOC_LARGE, OpInfo 0.
+        else count += 3;                              // ALLOC_LARGE, OpInfo 1.
     }
     if (count & 1u) ++count;
     *slots = count;
@@ -42,7 +77,7 @@ static inline bool x64UnwindAllocationSize(std::size_t codeSize,
     if (functionCount > (maximum - offset) / sizeof(RUNTIME_FUNCTION)) return false;
     offset += functionCount * sizeof(RUNTIME_FUNCTION);
     offset = x64AlignUp4(offset);
-    // The largest supported UNWIND_INFO occupies 16 bytes.
+    // Six unwind-code slots plus the four-byte header occupy sixteen bytes.
     if (functionCount > (maximum - offset) / 16u) return false;
     offset += functionCount * 16u;
     if (offset > (std::numeric_limits<std::uint32_t>::max)()) return false;
@@ -50,11 +85,11 @@ static inline bool x64UnwindAllocationSize(std::size_t codeSize,
     return true;
 }
 
-static inline void x64SetUnwindCode(PUNWIND_INFO info, std::size_t slot,
+static inline void x64SetUnwindCode(X64NativeUnwindInfo *info, std::size_t slot,
                                     UCHAR codeOffset, UCHAR operation, UCHAR operationInfo) {
-    info->UnwindCode[slot].CodeOffset = codeOffset;
-    info->UnwindCode[slot].UnwindOp = operation;
-    info->UnwindCode[slot].OpInfo = operationInfo;
+    info->UnwindCode[slot].Code.CodeOffset = codeOffset;
+    info->UnwindCode[slot].Code.UnwindOp = operation;
+    info->UnwindCode[slot].Code.OpInfo = operationInfo;
 }
 
 static inline bool x64BuildFunctionTable(
@@ -88,11 +123,11 @@ static inline bool x64BuildFunctionTable(
 
         std::size_t codeSlots = 0;
         if (!x64UnwindCodeSlots(function.frameBytes, &codeSlots)) return false;
-        const std::size_t infoBytes = 4u + codeSlots * sizeof(UNWIND_CODE);
+        const std::size_t infoBytes = 4u + codeSlots * sizeof(X64NativeUnwindCode);
         if (unwindOffset > allocationSize || infoBytes > allocationSize - unwindOffset ||
             unwindOffset > (std::numeric_limits<std::uint32_t>::max)()) return false;
 
-        PUNWIND_INFO info = reinterpret_cast<PUNWIND_INFO>(
+        X64NativeUnwindInfo *info = reinterpret_cast<X64NativeUnwindInfo *>(
             static_cast<std::uint8_t *>(allocationBase) + unwindOffset);
         std::memset(info, 0, infoBytes);
         info->Version = 1;
@@ -104,14 +139,14 @@ static inline bool x64BuildFunctionTable(
         std::size_t slot = 0;
         if (function.frameBytes != 0) {
             if (function.frameBytes <= 128u) {
-                x64SetUnwindCode(info, slot++, 11, UWOP_ALLOC_SMALL,
+                x64SetUnwindCode(info, slot++, 11, X64_UWOP_ALLOC_SMALL,
                     static_cast<UCHAR>(function.frameBytes / 8u - 1u));
             } else if (function.frameBytes <= 0x7FFF8u) {
-                x64SetUnwindCode(info, slot++, 11, UWOP_ALLOC_LARGE, 0);
+                x64SetUnwindCode(info, slot++, 11, X64_UWOP_ALLOC_LARGE, 0);
                 info->UnwindCode[slot++].FrameOffset =
                     static_cast<USHORT>(function.frameBytes / 8u);
             } else {
-                x64SetUnwindCode(info, slot++, 11, UWOP_ALLOC_LARGE, 1);
+                x64SetUnwindCode(info, slot++, 11, X64_UWOP_ALLOC_LARGE, 1);
                 info->UnwindCode[slot++].FrameOffset =
                     static_cast<USHORT>(function.frameBytes & 0xFFFFu);
                 info->UnwindCode[slot++].FrameOffset =
@@ -119,10 +154,11 @@ static inline bool x64BuildFunctionTable(
             }
         }
 
-        // The generated prologue is PUSH RBP (1 byte), MOV RBP,RSP (3 bytes),
-        // then optional SUB RSP,imm32 (7 bytes). Codes are descending by offset.
-        x64SetUnwindCode(info, slot++, 4, UWOP_SET_FPREG, 0);
-        x64SetUnwindCode(info, slot++, 1, UWOP_PUSH_NONVOL, 5);
+        // PUSH RBP is one byte, MOV RBP,RSP ends at byte four, and the
+        // assembler emits SUB RSP,imm32 as seven bytes when the frame is nonzero.
+        // Unwind operations are stored in descending prologue-offset order.
+        x64SetUnwindCode(info, slot++, 4, X64_UWOP_SET_FPREG, 0);
+        x64SetUnwindCode(info, slot++, 1, X64_UWOP_PUSH_NONVOL, 5);
         info->CountOfCodes = static_cast<UCHAR>(slot);
 
         table[i].BeginAddress = function.beginOffset;
