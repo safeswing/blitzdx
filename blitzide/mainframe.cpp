@@ -259,7 +259,7 @@ public:
         if(failures>=3){
             gxWriteDword("FailedAttempts",0);
             gxWriteQword("LockoutUntilUtc",gxUtcClockSeconds()+86400ULL);
-            AfxMessageBox("Three incorrect attempts. Developer Access is locked for 24 hours.",MB_ICONWARNING|MB_OK);
+            AfxMessageBox("Three incorrect attempts (Check Source code or contact dev for code). Developer Access is locked for 24 hours.",MB_ICONWARNING|MB_OK);
             CDialog::OnCancel();
             return;
         }
