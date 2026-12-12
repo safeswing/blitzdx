@@ -1,0 +1,63 @@
+BlitzDX X64.19 - Runtime Integration
+====================================
+
+Purpose
+-------
+This is the first runtime-integration validation pass for the Windows x64
+conversion. It does not modify engine source files.
+
+The runner verifies that these deployed binaries are present and are PE AMD64
+(machine 0x8664):
+  _release/bin/x64/blitzcc.exe
+  _release/bin/x64/linker.dll
+  _release/bin/x64/runtime.dll
+  _release/bin/x64/FreeImage.dll
+  _release/bin/x64/fmod.dll
+  _release/bin/x64/D3DX9_43.dll
+
+It then builds and launches X64.19-Runtime-Integration.bb with DirectX 12
+selected. The test checks:
+  1. Graphics3D / Blitz3D scene creation and presentation
+  2. File and stream write/read roundtrip
+  3. File metadata, copy, extension, and deletion
+  4. Bank allocation, resize, copy, and integer access
+  5. FreeImage x64 PNG decoding
+  6. Native x64 D3DX9 .X mesh loading
+  7. Runtime property access and DirectInput polling
+  8. FMOD Core sample playback, when an audio system is available
+
+The graphics check initializes Graphics3D, creates camera/cube objects, and
+presents a frame. It does not call RenderWorld because the current x64 codegen
+stage still rejects floating-point function arguments. Full scene-render and
+CD-audio playback validation remain part of the X64.20 release pass / manual
+hardware validation; this smoke test never starts a physical CD track.
+
+Dependencies
+------------
+The repository's build/X64Dependencies.props expects the FMOD Core x64 and
+FreeImage x64 development/runtime files to be staged locally. The external
+runtime DLLs are not necessarily tracked in Git. The runner deliberately fails
+before compilation if the x64 runtime DLLs are absent or have the wrong PE
+architecture; it does not copy arbitrary binaries or silently fall back to
+Win32 dependencies.
+
+Run
+---
+From the repository root:
+  .\tests\x64\Run-X64.19-Runtime-Integration.ps1
+
+The compiler must be in _release/bin/x64. The script runs BlitzCC from
+_release/bin because BlitzCC resolves linker.dll relative to its working
+folder. Test assets are copied to _release/bin only for the duration of the
+run and removed by the script afterward.
+
+Expected result
+---------------
+  7 or 8 passed, 0 failed, 0 or 1 skipped.
+
+FMOD audio is the only optional check. If the FMOD system cannot initialize
+because no usable output device is available, the window reports one audio
+SKIP. If the sample loads but PlaySound fails, that is a failure.
+
+The milestone is not considered passed merely because the test executable
+compiles. Confirm the PASS summary in its window and retain a screenshot.
