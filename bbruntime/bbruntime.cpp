@@ -1,14 +1,13 @@
-
 #include "std.h"
 #include "bbsys.h"
-#include "bbruntime.h"
+#include "bbruntime.h"}
 
 std::string* ErrorMessagePool::memoryAccessViolation = 0;
 int ErrorMessagePool::size = 0;
 
-
+//RTEX( 0 );
 void  bbEnd(){
-	RTEX( 0 );
+	return;
 }
 void  bbStop(){
 	gx_runtime->debugStop();
