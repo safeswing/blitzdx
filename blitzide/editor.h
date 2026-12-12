@@ -20,6 +20,7 @@ public:
 
 	void setName( const string &f );
 	void setModified( bool n );
+	void applyEditorColors();
 	bool setText( istream &in );
 	void setCursor( int pos );
 
@@ -62,11 +63,13 @@ DECLARE_MESSAGE_MAP()
 	afx_msg void OnSetFocus( CWnd *wnd );
 	afx_msg void OnKillFocus( CWnd *wnd );
 	afx_msg void OnPaint();
+	afx_msg HBRUSH OnCtlColor(CDC *dc,CWnd *wnd,UINT controlColor);
 	afx_msg void OnMouseMove( UINT flags,CPoint p );
 	afx_msg void OnLButtonDown( UINT flags,CPoint p );
 	afx_msg void OnLButtonUp( UINT flags,CPoint p );
 	afx_msg void en_change();
 	afx_msg void en_update();
+	afx_msg void en_vscroll();
 	afx_msg void en_selchange( NMHDR *nmhdr,LRESULT *result );
 	afx_msg void en_protected( NMHDR *nmhdr,LRESULT *result );
 	afx_msg void en_msgfilter( NMHDR *nmhdr,LRESULT *result );
@@ -102,6 +105,7 @@ private:
 	Tabber tabber;
 	FuncList funcList,typeList,labsList;
 	CRichEditCtrl editCtrl;
+	CBrush editBackgroundBrush;
 
 	void funcSelected( int line );
 	void currentSet( Tabber *tabber,int index );

@@ -15,11 +15,13 @@ BEGIN_MESSAGE_MAP( Editor,CWnd )
 	ON_WM_SETFOCUS()
 	ON_WM_KILLFOCUS()
 	ON_WM_PAINT()
+	ON_WM_CTLCOLOR()
 	ON_WM_MOUSEMOVE()
 	ON_WM_LBUTTONDOWN()
 	ON_WM_LBUTTONUP()
 	ON_CONTROL( EN_CHANGE,1,en_change )
 	ON_CONTROL( EN_UPDATE,1,en_update )
+	ON_CONTROL( EN_VSCROLL,1,en_vscroll )
 	ON_NOTIFY( EN_SELCHANGE,1,en_selchange )
 	ON_NOTIFY( EN_PROTECTED,1,en_protected )
 	ON_NOTIFY( EN_MSGFILTER,1,en_msgfilter )
@@ -97,6 +99,21 @@ Editor::~Editor(){
 	}
 }
 
+void Editor::applyEditorColors(){
+	editCtrl.SetBackgroundColor(FALSE,prefs.rgb_bkgrnd);
+	editBackgroundBrush.DeleteObject();
+	editBackgroundBrush.CreateSolidBrush(prefs.rgb_bkgrnd);
+	Invalidate(TRUE); editCtrl.Invalidate(TRUE);
+}
+
+HBRUSH Editor::OnCtlColor(CDC *dc,CWnd *wnd,UINT controlColor){
+	if(wnd==&editCtrl){
+		dc->SetBkColor(prefs.rgb_bkgrnd);
+		return (HBRUSH)editBackgroundBrush.GetSafeHandle();
+	}
+	return CWnd::OnCtlColor(dc,wnd,controlColor);
+}
+
 void Editor::resized(){
 	CRect r;
 	GetClientRect( &r );
@@ -105,7 +122,7 @@ void Editor::resized(){
 		if( tabber_width<4 ) tabber_width=4;
 		else if( w-64>0 && tabber_width>w-64 ) tabber_width=w-64;
 	}
-	editCtrl.MoveWindow( x,y,w-tabber_width-4,y+h );
+	editCtrl.MoveWindow( x+42,y,w-tabber_width-46,y+h );
 	tabber.MoveWindow( w-tabber_width+4,y,tabber_width-4,y+h );
 }
 
@@ -116,10 +133,35 @@ void Editor::OnPaint(){
 	GetClientRect( &r );
 	int x=0,y=0,w=r.Width(),h=r.Height();
 
+	// Line number gutter. GetCharPos returns the actual displayed position of
+	// each logical line, so wrapped and vertically scrolled text stays aligned.
+	CRect gutter(0,0,40,h);
+	dc.FillSolidRect(&gutter,RGB(225,225,225));
+	dc.SetBkMode(TRANSPARENT);
+	dc.SetTextColor(RGB(90,90,90));
+	CFont *oldFont=dc.SelectObject(&prefs.editFont);
+	int firstLine=editCtrl.GetFirstVisibleLine();
+	int lineCount=editCtrl.GetLineCount();
+	for(int line=firstLine;line<lineCount;++line){
+		int charIndex=editCtrl.LineIndex(line);
+		if(charIndex<0) break;
+		CPoint pos=editCtrl.GetCharPos(charIndex);
+		if(pos.y>=h) break;
+		if(pos.y>=0){
+			CString number;
+			number.Format(_T("%d"),line+1);
+			CRect numberRect(0,pos.y,34,pos.y+20);
+			dc.DrawText(number,&numberRect,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
+		}
+	}
+	dc.SelectObject(oldFont);
+	dc.FillSolidRect(40,0,1,h,RGB(190,190,190));
+
 	x=w-tabber_width-4;
 	w=8;
 
-	CBrush br( GetSysColor( COLOR_3DFACE ) );
+	COLORREF chrome=GetSysColor(COLOR_3DFACE);
+	CBrush br( chrome );
 	CRect tr( x,y,x+w,y+h );
 	dc.FillRect( &tr,&br );
 
@@ -199,7 +241,7 @@ int Editor::OnCreate( LPCREATESTRUCT cs ){
 		ES_MULTILINE|ES_AUTOHSCROLL|ES_AUTOVSCROLL|ES_NOHIDESEL,
 		r,this,1 );
 	editCtrl.SetFont( &prefs.editFont );
-	editCtrl.SetBackgroundColor( false,prefs.rgb_bkgrnd );
+	editCtrl.SetBackgroundColor(FALSE,prefs.rgb_bkgrnd);
 	editCtrl.SetDefaultCharFormat( fmt );
 	editCtrl.SetEventMask( ENM_CHANGE|ENM_PROTECTED|ENM_KEYEVENTS|ENM_MOUSEEVENTS|ENM_SELCHANGE );
 	editCtrl.SetParaFormat( pf );
@@ -239,6 +281,7 @@ int Editor::OnCreate( LPCREATESTRUCT cs ){
 	tabber.insert( 0,&funcList,"funcs" );
 	tabber.insert( 1,&typeList,"types" );
 	tabber.insert( 2,&labsList,"labels" );
+	applyEditorColors();
 
 	cursorMoved();
 
@@ -650,6 +693,11 @@ void Editor::cursorMoved(){
 
 void Editor::en_update(){
 	caret();
+	InvalidateRect(CRect(0,0,41,GetSystemMetrics(SM_CYSCREEN)),FALSE);
+}
+
+void Editor::en_vscroll(){
+	InvalidateRect(CRect(0,0,41,GetSystemMetrics(SM_CYSCREEN)),FALSE);
 }
 
 void Editor::en_msgfilter( NMHDR *nmhdr,LRESULT *result ){

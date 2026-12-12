@@ -105,6 +105,14 @@ void Prefs::open(){
 	// choices explicitly saved by the updated IDE.
 	if( !rendererExplicit || (renderer!="directx7" && renderer!="directx12") )
 		renderer="directx12";
+	// Start with the requested white editor canvas, regardless of an older theme setting.
+	rgb_bkgrnd=RGB(255,255,255);
+	rgb_string=RGB(0,100,0);
+	rgb_ident=RGB(0,0,0);
+	rgb_keyword=RGB(0,0,128);
+	rgb_comment=RGB(0,128,0);
+	rgb_digit=RGB(0,0,128);
+	rgb_default=RGB(20,20,20);
 	if(font_editor=="CascadiaCodePL" && !editorFontResourceLoaded) font_editor="blitz";
 	createFonts();
 }
@@ -202,6 +210,13 @@ void Prefs::setDefault(){
 	rgb_default=RGB( 255,240,200 );
 #endif
 #endif
+	rgb_bkgrnd=RGB(255,255,255);
+	rgb_string=RGB(0,100,0);
+	rgb_ident=RGB(0,0,0);
+	rgb_keyword=RGB(0,0,128);
+	rgb_comment=RGB(0,128,0);
+	rgb_digit=RGB(0,0,128);
+	rgb_default=RGB(20,20,20);
 
 	edit_tabs=4;
 	edit_blkcursor=false;

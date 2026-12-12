@@ -50,9 +50,7 @@ void Tabber::OnSize( UINT type,int w,int h ){
 
 BOOL Tabber::OnEraseBkgnd( CDC *dc ){
 	CRect c;GetClientRect( &c );
-
-	HBRUSH hb=(HBRUSH)GetClassLongPtr( m_hWnd,GCLP_HBRBACKGROUND );
-	CBrush br;br.Attach( hb );
+	CBrush br(GetSysColor(COLOR_3DFACE));
 
 	if( curr<0 ) dc->FillRect( &c,&br );
 	else{
@@ -142,6 +140,7 @@ void Tabber::setTabText( int index,const string &t ){
 	TCITEM tc={ TCIF_TEXT };
 	tc.pszText=(char*)s.data();
 	SetItem( index,&tc );
+	if(Tab *tab=getTab(index)) tab->text=t;
 }
 
 int Tabber::size()const{

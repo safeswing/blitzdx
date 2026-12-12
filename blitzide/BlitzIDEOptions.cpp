@@ -1,4 +1,4 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include "resource.h"
 #include "BlitzIDEOptions.h"
 
@@ -7,10 +7,8 @@ public:
     BlitzIDEOptionsDialog(CWnd *parent,bool registerBBFiles,bool saveDirect,
                           bool enableProfiling,bool useIcons):
         CDialog(IDD_BLITZIDE_SETTINGS,parent),
-        registerBBFileAssociation(registerBBFiles),
-        saveDirectToBB(saveDirect),
-        debuggerProfilingEnabled(enableProfiling),
-        navigatorUseIcons(useIcons){}
+        registerBBFileAssociation(registerBBFiles),saveDirectToBB(saveDirect),
+        debuggerProfilingEnabled(enableProfiling),navigatorUseIcons(useIcons){}
 
     BOOL OnInitDialog(){
         CDialog::OnInitDialog();
@@ -19,14 +17,10 @@ public:
 #else
         SetDlgItemText(IDC_CURRENT_ARCHITECTURE_VALUE, "x86 (32-bit)");
 #endif
-        CheckDlgButton(IDC_REGISTER_BB_ASSOC,
-            registerBBFileAssociation ? BST_CHECKED : BST_UNCHECKED);
-        CheckDlgButton(IDC_SAVE_DIRECT_BB,
-            saveDirectToBB ? BST_CHECKED : BST_UNCHECKED);
-        CheckDlgButton(IDC_ENABLE_GPU_CPU_PROFILING,
-            debuggerProfilingEnabled ? BST_CHECKED : BST_UNCHECKED);
-        CheckDlgButton(IDC_NAVIGATOR_USE_ICONS,
-            navigatorUseIcons ? BST_CHECKED : BST_UNCHECKED);
+        CheckDlgButton(IDC_REGISTER_BB_ASSOC,registerBBFileAssociation?BST_CHECKED:BST_UNCHECKED);
+        CheckDlgButton(IDC_SAVE_DIRECT_BB,saveDirectToBB?BST_CHECKED:BST_UNCHECKED);
+        CheckDlgButton(IDC_ENABLE_GPU_CPU_PROFILING,debuggerProfilingEnabled?BST_CHECKED:BST_UNCHECKED);
+        CheckDlgButton(IDC_NAVIGATOR_USE_ICONS,navigatorUseIcons?BST_CHECKED:BST_UNCHECKED);
         return TRUE;
     }
 
@@ -38,29 +32,21 @@ public:
         CDialog::OnOK();
     }
 
-    bool getRegisterBBFileAssociation()const{ return registerBBFileAssociation; }
-    bool getSaveDirectToBB()const{ return saveDirectToBB; }
-    bool getDebuggerProfilingEnabled()const{ return debuggerProfilingEnabled; }
-    bool getNavigatorUseIcons()const{ return navigatorUseIcons; }
-
+    bool getRegisterBBFileAssociation()const{return registerBBFileAssociation;}
+    bool getSaveDirectToBB()const{return saveDirectToBB;}
+    bool getDebuggerProfilingEnabled()const{return debuggerProfilingEnabled;}
+    bool getNavigatorUseIcons()const{return navigatorUseIcons;}
 private:
-    bool registerBBFileAssociation;
-    bool saveDirectToBB;
-    bool debuggerProfilingEnabled;
-    bool navigatorUseIcons;
+    bool registerBBFileAssociation,saveDirectToBB,debuggerProfilingEnabled,navigatorUseIcons;
 };
 
-bool ShowBlitzIDEOptions(CWnd *parent,
-                         bool currentRegisterBBFileAssociation,
-                         bool currentSaveDirectToBB,
-                         bool currentDebuggerProfilingEnabled,
-                         bool currentNavigatorUseIcons,
-                         bool &registerBBFileAssociation,
-                         bool &saveDirectToBB,
-                         bool &debuggerProfilingEnabled,
+bool ShowBlitzIDEOptions(CWnd *parent,bool currentRegisterBBFileAssociation,
+                         bool currentSaveDirectToBB,bool currentDebuggerProfilingEnabled,
+                         bool currentNavigatorUseIcons,bool &registerBBFileAssociation,
+                         bool &saveDirectToBB,bool &debuggerProfilingEnabled,
                          bool &navigatorUseIcons){
-    BlitzIDEOptionsDialog dialog(parent,currentRegisterBBFileAssociation,
-        currentSaveDirectToBB,currentDebuggerProfilingEnabled,currentNavigatorUseIcons);
+    BlitzIDEOptionsDialog dialog(parent,currentRegisterBBFileAssociation,currentSaveDirectToBB,
+        currentDebuggerProfilingEnabled,currentNavigatorUseIcons);
     if(dialog.DoModal()!=IDOK) return false;
     registerBBFileAssociation=dialog.getRegisterBBFileAssociation();
     saveDirectToBB=dialog.getSaveDirectToBB();
