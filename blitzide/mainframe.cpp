@@ -291,7 +291,7 @@ public:
         gxShowSeasonalNotice(this,"NNN","I think, NNN means Achivement for seeing no Memory Access Violation through out the month. if you did, thats unfortunate!","Huh?",false,0,0);
     }
     afx_msg void triggerMarkBirthday(){
-        gxShowSeasonalNotice(this,"Mark's Birthday","Happy birthday to Mark Silby","Okay!",false,0,0);
+        gxShowSeasonalNotice(this,"Mark's Birthday","Happy birthday to Mark Sibly","Okay!",false,0,0);
     }
 
     DECLARE_MESSAGE_MAP()
