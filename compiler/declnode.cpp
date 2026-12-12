@@ -229,7 +229,11 @@ void StructDeclNode::translate( Codegen *g ){
 	fields->translate( g );
 
 	//type ID
+	#ifdef _WIN64
+	g->align_data( 8 );
+	#else
 	g->align_data( 4 );
+	#endif
 	g->i_data( 5,"_t"+ident );
 
 	//used and free lists for type
@@ -283,12 +287,30 @@ void DataDeclNode::translate( Codegen *g ){
 void DataDeclNode::transdata( Codegen *g ){
 	ConstNode *c=expr->constNode();
 	if( expr->sem_type==Type::int_type ){
-		g->i_data( 1 );g->i_data( c->intValue() );
+		g->i_data( 1 );
+	#ifdef _WIN64
+		g->i_data( 0 );
+	#endif
+		g->i_data( c->intValue() );
+	#ifdef _WIN64
+		g->i_data( 0 );
+	#endif
 	}else if( expr->sem_type==Type::float_type ){
 		float n=c->floatValue();
-		g->i_data( 2 );g->i_data( *(int*)&n );
+		g->i_data( 2 );
+	#ifdef _WIN64
+		g->i_data( 0 );
+	#endif
+		g->i_data( *(int*)&n );
+	#ifdef _WIN64
+		g->i_data( 0 );
+	#endif
 	}else{
-		g->i_data( 4 );g->p_data( str_label );
+		g->i_data( 4 );
+	#ifdef _WIN64
+		g->i_data( 0 );
+	#endif
+		g->p_data( str_label );
 	}
 }
 
@@ -318,7 +340,11 @@ void VectorDeclNode::proto( DeclSeq *d,Environ *env ){
 
 void VectorDeclNode::translate( Codegen *g ){
 	//type tag!
+	#ifdef _WIN64
+	g->align_data( 8 );
+	#else
 	g->align_data( 4 );
+	#endif
 	VectorType *v=sem_type->vectorType();
 	g->i_data( 6,v->label );
 	int sz=1;

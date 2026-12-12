@@ -57,13 +57,13 @@ float bbReadFloat( bbStream *s ){
 
 BBStr *bbReadString( bbStream *s ){
 	if( debug ) debugStream( s );
-	int len;
+	int len=0;
 	BBStr *str=d_new BBStr();
-	if( s->read( (char*)&len,4 ) ){
+	if( s->read( (char*)&len,4 )!=4 ) return str;
+	if( len<0 ) RTEX( "Invalid string length" );
+	if( len ){
 		char *buff=d_new char[len];
-		if( s->read( buff,len ) ){
-			*str=string( buff,len );
-		}
+		if( s->read( buff,len )==len ) *str=string( buff,len );
 		delete[] buff;
 	}
 	return str;
@@ -127,7 +127,7 @@ void bbCopyStream( bbStream *s,bbStream *d,int buff_size ){
 		d->write( buff,n );
 		if( n<buff_size ) break;
 	}
-	delete buff;
+	delete[] buff;
 }
 
 bool stream_create(){

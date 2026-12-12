@@ -145,7 +145,11 @@ void ProgNode::translate( Codegen *g,const vector<UserFunc> &usrfuncs ){
 
 	//DATA chunk
 	g->flush();
+#ifdef _WIN64
+	g->align_data( 8 );
+#else
 	g->align_data( 4 );
+#endif
 	g->label( "__DATA" );
 	datas->transdata( g );
 	g->i_data(0);

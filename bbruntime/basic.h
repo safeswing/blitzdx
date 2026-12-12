@@ -84,8 +84,16 @@ struct BBStr : public std::string{
 
 struct BBData{
 	int fieldType;
+#ifdef _WIN64
+	int reserved;
+#endif
 	BBField field;
 };
+
+#ifdef _WIN64
+static_assert(sizeof(BBField)==8,"x64 BBField payload must remain pointer-sized");
+static_assert(sizeof(BBData)==16,"x64 DATA records must remain 16-byte aligned slots");
+#endif
 
 #pragma pack( pop )
 

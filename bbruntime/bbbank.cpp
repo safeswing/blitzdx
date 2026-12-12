@@ -8,6 +8,7 @@ struct bbBank{
 	int size,capacity;
 
 	bbBank( int sz ):size(sz){
+		if( size<0 ) RTEX( "Bank size must not be negative" );
 		capacity=(size+15)&~15;
 		data=d_new char[capacity];
 		memset( data,0,size );
@@ -16,6 +17,7 @@ struct bbBank{
 		delete[] data;
 	}
 	void resize( int n ){
+		if( n<0 ) RTEX( "Bank size must not be negative" );
 		if( n>size ){
 			if( n>capacity ){
 				capacity=capacity*3/2;
@@ -39,10 +41,11 @@ static inline void debugBank( bbBank *b ){
 	}
 }
 
-static inline void debugBank( bbBank *b,int offset ){
+static inline void debugBankRange( bbBank *b,int offset,int count ){
 	if( debug ){
 		debugBank( b );
-		if( offset>=b->size ) RTEX( "Offset out of range" );
+		if( offset<0 || count<0 || offset>b->size || count>b->size-offset )
+			RTEX( "Offset out of range" );
 	}
 }
 
@@ -67,53 +70,61 @@ void  bbResizeBank( bbBank *b,int size ){
 }
 
 void  bbCopyBank( bbBank *src,int src_p,bbBank *dest,int dest_p,int count ){
-	if( debug ){ debugBank( src,src_p+count-1 );debugBank( dest,dest_p+count-1 ); }
+	debugBankRange( src,src_p,count );
+	debugBankRange( dest,dest_p,count );
 	memmove( dest->data+dest_p,src->data+src_p,count );
 }
 
 int  bbPeekByte( bbBank *b,int offset ){
-	debugBank( b,offset );
+	debugBankRange( b,offset,1 );
 	return *(unsigned char*)(b->data+offset);
 }
 
 int  bbPeekShort( bbBank *b,int offset ){
-	debugBank( b,offset+1 );
-	return *(unsigned short*)(b->data+offset);
+	debugBankRange( b,offset,sizeof(unsigned short) );
+	unsigned short value;
+	memcpy( &value,b->data+offset,sizeof(value) );
+	return value;
 }
 
 int  bbPeekInt( bbBank *b,int offset ){
-	debugBank( b,offset+3 );
-	return *(int*)(b->data+offset);
+	debugBankRange( b,offset,sizeof(int) );
+	int value;
+	memcpy( &value,b->data+offset,sizeof(value) );
+	return value;
 }
 
 float  bbPeekFloat( bbBank *b,int offset ){
-	debugBank( b,offset+3 );
-	return *(float*)(b->data+offset);
+	debugBankRange( b,offset,sizeof(float) );
+	float value;
+	memcpy( &value,b->data+offset,sizeof(value) );
+	return value;
 }
 
 void  bbPokeByte( bbBank *b,int offset,int value ){
-	debugBank( b,offset );
+	debugBankRange( b,offset,1 );
 	*(char*)(b->data+offset)=value;
 }
 
 void  bbPokeShort( bbBank *b,int offset,int value ){
-	debugBank( b,offset );
-	*(unsigned short*)(b->data+offset)=value;
+	debugBankRange( b,offset,sizeof(unsigned short) );
+	unsigned short narrowed=static_cast<unsigned short>(value);
+	memcpy( b->data+offset,&narrowed,sizeof(narrowed) );
 }
 
 void  bbPokeInt( bbBank *b,int offset,int value ){
-	debugBank( b,offset );
-	*(int*)(b->data+offset)=value;
+	debugBankRange( b,offset,sizeof(int) );
+	memcpy( b->data+offset,&value,sizeof(value) );
 }
 
 void  bbPokeFloat( bbBank *b,int offset,float value ){
-	debugBank( b,offset );
-	*(float*)(b->data+offset)=value;
+	debugBankRange( b,offset,sizeof(float) );
+	memcpy( b->data+offset,&value,sizeof(value) );
 }
 
 int   bbReadBytes( bbBank *b,bbStream *s,int offset,int count ){
 	if( debug ){
-		debugBank( b,offset+count-1 );
+		debugBankRange( b,offset,count );
 		debugStream( s );
 	}
 	return s->read( b->data+offset,count );
@@ -121,7 +132,7 @@ int   bbReadBytes( bbBank *b,bbStream *s,int offset,int count ){
 
 int   bbWriteBytes( bbBank *b,bbStream *s,int offset,int count ){
 	if( debug ){
-		debugBank( b,offset+count-1 );
+		debugBankRange( b,offset,count );
 		debugStream( s );
 	}
 	return s->write( b->data+offset,count );

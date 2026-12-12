@@ -204,7 +204,13 @@ void RestoreNode::semant( Environ *e ){
 
 void RestoreNode::translate( Codegen *g ){
 	TNode *t=global( "__DATA" );
-	if( sem_label ) t=add( t,iconst( sem_label->data_sz*8 ) );
+	if( sem_label ){
+#ifdef _WIN64
+		t=add( t,iconst( sem_label->data_sz*16 ) );
+#else
+		t=add( t,iconst( sem_label->data_sz*8 ) );
+#endif
+	}
 	g->code( call( "__bbRestore",t ) );
 }
 

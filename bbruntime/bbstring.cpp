@@ -26,6 +26,10 @@ BBStr *bbRight( BBStr *s,int n ){
 
 BBStr *bbReplace( BBStr *s,BBStr *from,BBStr *to ){
 	int n=0,from_sz=from->size(),to_sz=to->size();
+	if( from_sz==0 ){
+		delete from;delete to;
+		return s;
+	}
 	while( n<s->size() && (n=s->find( *from,n ))!=string::npos ){
 		s->replace( n,from_sz,*to );
 		n+=to_sz;
@@ -49,12 +53,12 @@ BBStr *bbMid( BBStr *s,int o,int n ){
 }
 
 BBStr *bbUpper( BBStr *s ){
-	for( int k=0;k<s->size();++k ) (*s)[k]=toupper( (*s)[k] );
+	for( int k=0;k<s->size();++k ) (*s)[k]=toupper( static_cast<unsigned char>((*s)[k]) );
 	return s;
 }
 
 BBStr *bbLower( BBStr *s ){
-	for( int k=0;k<s->size();++k ) (*s)[k]=tolower( (*s)[k] );
+	for( int k=0;k<s->size();++k ) (*s)[k]=tolower( static_cast<unsigned char>((*s)[k]) );
 	return s;
 }
 

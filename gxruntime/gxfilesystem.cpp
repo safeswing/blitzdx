@@ -62,8 +62,8 @@ int gxFileSystem::getFileType( const std::string &name )const{
 }
 
 gxDir *gxFileSystem::openDir( const std::string &name,int flags ){
-	string t=name;
-	if( t[t.size()-1]=='\\' ) t+="*";
+	string t=name.empty() ? "." : name;
+	if( t[t.size()-1]=='\\' || t[t.size()-1]=='/' ) t+="*";
 	else t+="\\*";
 	WIN32_FIND_DATA f;
 	HANDLE h=FindFirstFile( t.c_str(),&f );
