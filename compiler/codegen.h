@@ -66,6 +66,8 @@ struct TNode{
 			return TVK_INT32;
 		case IR_SEQ:
 			return r ? r->valueKind : (l ? l->valueKind : TVK_UNKNOWN);
+		case IR_MOVE:
+			return l ? l->valueKind : TVK_UNKNOWN;
 		default:
 			return TVK_UNKNOWN;
 		}
@@ -94,6 +96,11 @@ public:
 	virtual void enter( const string &l,int frameSize,const vector<TNodeValueKind> &paramKinds ) {
 		(void)paramKinds;
 		enter(l,frameSize);
+	}
+	virtual void enter( const string &l,int frameSize,const vector<TNodeValueKind> &paramKinds,
+		TNodeValueKind returnKind ) {
+		(void)returnKind;
+		enter(l,frameSize,paramKinds);
 	}
 	virtual void code( TNode *code )=0;
 	virtual void leave( TNode *cleanup,int pop_sz )=0;

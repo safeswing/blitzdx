@@ -18,6 +18,7 @@ using blitzdx::x64::MemoryOperand;
 using blitzdx::x64::Register;
 using blitzdx::x64::ShiftOp;
 using blitzdx::x64::Width;
+using blitzdx::x64::XmmRegister;
 
 static std::string trim(const std::string &value) {
     std::size_t first = 0;
@@ -83,9 +84,19 @@ static bool parseRegister(const std::string &name, Register *reg, Width *width) 
     return false;
 }
 
+static bool parseXmmRegister(const std::string &name, XmmRegister *reg) {
+    const std::string key = lower(name);
+    if (key.size() < 4 || key.substr(0, 3) != "xmm") return false;
+    std::int64_t index = 0;
+    if (!parseInteger(key.substr(3), &index) || index < 0 || index > 15) return false;
+    *reg = static_cast<XmmRegister>(index);
+    return true;
+}
+
 struct ParsedOperand {
-    enum Kind { None, RegisterValue, ImmediateValue, MemoryValue, SymbolValue } kind;
+    enum Kind { None, RegisterValue, XmmRegisterValue, ImmediateValue, MemoryValue, SymbolValue } kind;
     Register reg;
+    XmmRegister xmm;
     Width width;
     bool hasExplicitWidth;
     std::int64_t immediate;
@@ -93,7 +104,7 @@ struct ParsedOperand {
     std::string symbol;
 
     ParsedOperand()
-        : kind(None), reg(Register::RAX), width(Width::W64),
+        : kind(None), reg(Register::RAX), xmm(XmmRegister::XMM0), width(Width::W64),
           hasExplicitWidth(false), immediate(0), memory(), symbol() {
     }
 };
@@ -210,6 +221,13 @@ static bool parseOperand(const std::string &source, ParsedOperand *operand) {
 
     Register reg = Register::RAX;
     Width width = Width::W64;
+    XmmRegister xmm = XmmRegister::XMM0;
+    if (parseXmmRegister(value, &xmm)) {
+        if (operand->hasExplicitWidth) return false;
+        operand->kind = ParsedOperand::XmmRegisterValue;
+        operand->xmm = xmm;
+        return true;
+    }
     if (parseRegister(value, &reg, &width)) {
         if (operand->hasExplicitWidth && operand->width != width) return false;
         operand->kind = ParsedOperand::RegisterValue;
@@ -356,11 +374,100 @@ static void emitDirective(const std::string &name, const std::string &operand,
 static void assembleInstruction(const std::string &name,
                                 const std::vector<std::string> &rawOperands,
                                 Encoder &encoder) {
+    const bool isShift = name == "shl" || name == "sal" || name == "shr" || name == "sar";
+    if (isShift && rawOperands.size() == 2 && lower(trim(rawOperands[1])) == "cl") {
+        ParsedOperand destination;
+        if (!parseOperand(rawOperands[0], &destination) ||
+            destination.kind != ParsedOperand::RegisterValue)
+            throw Ex("shift requires a register destination and CL");
+        const ShiftOp operation = (name == "shl" || name == "sal") ? ShiftOp::Left :
+                                  (name == "shr" ? ShiftOp::LogicalRight : ShiftOp::ArithmeticRight);
+        encoder.shiftByCl(operation, destination.reg, destination.width);
+        return;
+    }
+
     std::vector<ParsedOperand> operands;
     for (std::size_t i = 0; i < rawOperands.size(); ++i) {
         ParsedOperand parsed;
         if (!parseOperand(rawOperands[i], &parsed)) throw Ex("invalid x64 assembler operand: " + rawOperands[i]);
         operands.push_back(parsed);
+    }
+
+    if (name == "movss") {
+        if (operands.size() != 2) throw Ex("movss requires two operands");
+        if (operands[0].kind == ParsedOperand::XmmRegisterValue &&
+            operands[1].kind == ParsedOperand::XmmRegisterValue) {
+            encoder.sseRegister(0xF3, 0x10, operands[0].xmm, operands[1].xmm);
+        } else if (operands[0].kind == ParsedOperand::XmmRegisterValue &&
+                   operands[1].kind == ParsedOperand::MemoryValue &&
+                   (!operands[1].hasExplicitWidth || operands[1].width == Width::W32)) {
+            encoder.sseLoad(0xF3, 0x10, operands[0].xmm, operands[1].memory);
+        } else if (operands[0].kind == ParsedOperand::MemoryValue &&
+                   (!operands[0].hasExplicitWidth || operands[0].width == Width::W32) &&
+                   operands[1].kind == ParsedOperand::XmmRegisterValue) {
+            encoder.sseStore(0xF3, 0x11, operands[0].memory, operands[1].xmm);
+        } else throw Ex("unsupported movss operands");
+        return;
+    }
+
+    if (name == "addss" || name == "subss" || name == "mulss" || name == "divss") {
+        if (operands.size() != 2 ||
+            operands[0].kind != ParsedOperand::XmmRegisterValue ||
+            operands[1].kind != ParsedOperand::XmmRegisterValue)
+            throw Ex(name + " requires two XMM registers");
+        const std::uint8_t opcode = name == "addss" ? 0x58 : name == "subss" ? 0x5C :
+                                   name == "mulss" ? 0x59 : 0x5E;
+        encoder.sseRegister(0xF3, opcode, operands[0].xmm, operands[1].xmm);
+        return;
+    }
+
+    if (name == "xorps") {
+        if (operands.size() != 2 ||
+            operands[0].kind != ParsedOperand::XmmRegisterValue ||
+            operands[1].kind != ParsedOperand::XmmRegisterValue)
+            throw Ex("xorps requires two XMM registers");
+        encoder.sseRegister(0, 0x57, operands[0].xmm, operands[1].xmm);
+        return;
+    }
+
+    if (name == "ucomiss") {
+        if (operands.size() != 2 || operands[0].kind != ParsedOperand::XmmRegisterValue)
+            throw Ex("ucomiss requires an XMM destination and a register or memory source");
+        if (operands[1].kind == ParsedOperand::XmmRegisterValue) {
+            encoder.sseRegister(0, 0x2E, operands[0].xmm, operands[1].xmm);
+        } else if (operands[1].kind == ParsedOperand::MemoryValue &&
+                   (!operands[1].hasExplicitWidth || operands[1].width == Width::W32)) {
+            encoder.sseLoad(0, 0x2E, operands[0].xmm, operands[1].memory);
+        } else throw Ex("unsupported ucomiss source operand");
+        return;
+    }
+
+    if (name == "movd") {
+        if (operands.size() != 2) throw Ex("movd requires two operands");
+        if (operands[0].kind == ParsedOperand::XmmRegisterValue &&
+            operands[1].kind == ParsedOperand::RegisterValue && operands[1].width == Width::W32) {
+            encoder.sseXmmFromGpr(0x66, 0x6E, operands[0].xmm, operands[1].reg);
+        } else if (operands[0].kind == ParsedOperand::RegisterValue && operands[0].width == Width::W32 &&
+                   operands[1].kind == ParsedOperand::XmmRegisterValue) {
+            encoder.sseGprFromXmm(0x66, 0x7E, operands[0].reg, operands[1].xmm);
+        } else throw Ex("movd requires one XMM register and one 32-bit GPR");
+        return;
+    }
+
+    if (name == "cvtsi2ss") {
+        if (operands.size() != 2 || operands[0].kind != ParsedOperand::XmmRegisterValue ||
+            operands[1].kind != ParsedOperand::RegisterValue || operands[1].width != Width::W32)
+            throw Ex("cvtsi2ss requires an XMM destination and a 32-bit GPR source");
+        encoder.sseXmmFromGpr(0xF3, 0x2A, operands[0].xmm, operands[1].reg);
+        return;
+    }
+
+    if (name == "cvttss2si") {
+        if (operands.size() != 2 || operands[0].kind != ParsedOperand::RegisterValue ||
+            operands[0].width != Width::W32 || operands[1].kind != ParsedOperand::XmmRegisterValue)
+            throw Ex("cvttss2si requires a 32-bit GPR destination and an XMM source");
+        encoder.sseGprFromXmm(0xF3, 0x2C, operands[0].reg, operands[1].xmm);
+        return;
     }
 
     if (name == "nop" && operands.empty()) { encoder.nop(); return; }
@@ -460,7 +567,7 @@ static void assembleInstruction(const std::string &name,
         return;
     }
 
-    if (name == "shl" || name == "sal" || name == "shr" || name == "sar") {
+    if (isShift) {
         if (operands.size() != 2 || operands[0].kind != ParsedOperand::RegisterValue ||
             operands[1].kind != ParsedOperand::ImmediateValue ||
             operands[1].immediate < 0 || operands[1].immediate > 255)

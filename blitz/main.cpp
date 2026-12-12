@@ -211,6 +211,19 @@ int _cdecl main( int argc,char *argv[] ){
 
 	if( out_file.size() && !in_file.size() ) usageErr();
 
+#ifdef _WIN64
+	// Resolve -o against the caller's working directory before compilation
+	// changes the process directory to the source file's directory.
+	if( out_file.size() ){
+		DWORD pathSize=GetFullPathNameA( out_file.c_str(),0,0,0 );
+		if( !pathSize ) err( "Unable to resolve output path" );
+		vector<char> fullPath( pathSize );
+		DWORD pathLength=GetFullPathNameA( out_file.c_str(),pathSize,&fullPath[0],0 );
+		if( !pathLength || pathLength>=pathSize ) err( "Unable to resolve output path" );
+		out_file.assign( &fullPath[0],pathLength );
+	}
+#endif
+
 	if( const char *er=openLibs() ) err( er );
 
 	if( const char *er=linkLibs() ) err( er );

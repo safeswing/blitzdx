@@ -5,6 +5,10 @@
 
 #include "../bbruntime/basic.h"
 
+#ifdef _WIN64
+#include <cstdint>
+#endif
+
 IMPLEMENT_DYNAMIC( DebugTree,CTreeCtrl )
 BEGIN_MESSAGE_MAP( DebugTree,CTreeCtrl )
 	ON_WM_CREATE()
@@ -159,7 +163,13 @@ void GlobalsTree::refresh(){
 			d->getName( name );
 
 			void *var=0;
+#ifdef _WIN64
+		std::uintptr_t address=0;
+		if( module->findSymbolAddress( ("_v"+string(name)).c_str(),&address ) )
+			var=reinterpret_cast<void*>(address);
+#else
 			module->findSymbol( ("_v"+string(name)).c_str(),(int*)&var );
+#endif
 			it=insertVar( var,d,name,it,TVI_ROOT );
 		}
 	}
@@ -203,6 +213,11 @@ void LocalsTree::refreshFrame( const Frame &f ){
 
 	HTREEITEM it=GetChildItem( f.item );
 
+	int localCount=0;
+	for( int n=0;n<f.env->decls->size();++n ){
+		Decl *d=f.env->decls->decls[n];
+		if( d->kind & DECL_LOCAL ) ++localCount;
+	}
 	for( int n=0;n<f.env->decls->size();++n ){
 		Decl *d=f.env->decls->decls[n];
 		if( !(d->kind & (DECL_LOCAL|DECL_PARAM) ) ) continue;
@@ -211,7 +226,18 @@ void LocalsTree::refreshFrame( const Frame &f ){
 		d->getName( name );
 
 		if( !isalpha( name[0] ) ) continue;
-		it=insertVar( (char*)f.frame+d->offset,d,name,it,f.item );
+		char *address;
+#ifdef _WIN64
+		int displacement;
+		if( d->kind & DECL_PARAM ) {
+			const int parameterIndex=(d->offset-20)/4;
+			displacement=-(localCount*8+8+parameterIndex*8);
+		}else displacement=d->offset*2;
+		address=(char*)f.frame+displacement;
+#else
+		address=(char*)f.frame+d->offset;
+#endif
+		it=insertVar( address,d,name,it,f.item );
 	}
 }
 

@@ -11,6 +11,22 @@ static int objCnt;
 //how many objects deleted but not released
 static int unrelObjCnt;
 
+static int bbElementSize(int type) {
+	return type==BBTYPE_STR || type==BBTYPE_CSTR || type==BBTYPE_OBJ || type==BBTYPE_VEC
+		? static_cast<int>(sizeof(void*)) : 4;
+}
+
+static int bbObjectHeaderSize() {
+#ifdef _WIN64
+	// BBObj remains packed for the runtime type descriptors; align the
+	// separately allocated field block and each pooled object to pointer width.
+	const int alignment=static_cast<int>(sizeof(void*));
+	return (static_cast<int>(sizeof(BBObj))+alignment-1)&~(alignment-1);
+#else
+	return static_cast<int>(sizeof(BBObj));
+#endif
+}
+
 //how many objects to alloc per block
 static const int OBJ_NEW_INC=512;
 
@@ -165,8 +181,9 @@ BBStr *_bbStrConst(const char *s) {
 }
 
 void * _bbVecAlloc(BBVecType *type) {
-	void *vec=bbMalloc(type->size*4);
-	memset(vec,0,type->size*4);
+	const int bytes=type->size*bbElementSize(type->elementType->type);
+	void *vec=bbMalloc(bytes);
+	memset(vec,0,bytes);
 	return vec;
 }
 
@@ -180,6 +197,11 @@ void _bbVecFree(void *vec,BBVecType *type) {
 		BBObj **p=(BBObj**)vec;
 		for(int k=0;k<type->size;++p,++k) {
 			if(*p) _bbObjRelease(*p);
+		}
+	}else if(type->elementType->type==BBTYPE_VEC) {
+		void **p=(void**)vec;
+		for(int k=0;k<type->size;++p,++k) {
+			if(*p) _bbVecFree(*p,(BBVecType*)type->elementType);
 		}
 	}
 	bbFree(vec);
@@ -204,6 +226,15 @@ void _bbUndimArray(BBArray *array) {
 				if(*p) _bbObjRelease(*p);
 			}
 		}
+#ifdef _WIN64
+		if(array->elementType==BBTYPE_VEC && array->elementTypeInfo) {
+			void **p=(void**)t;
+			int size=array->scales[array->dims-1];
+			for(int k=0;k<size;++k,++p) {
+				if(*p) _bbVecFree(*p,(BBVecType*)array->elementTypeInfo);
+			}
+		}
+#endif
 		bbFree(t);
 		array->data=0;
 	}
@@ -216,8 +247,9 @@ void _bbDimArray(BBArray *array) {
 		array->scales[k]*=array->scales[k-1];
 	}
 	int size=array->scales[array->dims-1];
-	array->data=bbMalloc(size*4);
-	memset(array->data,0,size*4);
+	const int bytes=size*bbElementSize(array->elementType);
+	array->data=bbMalloc(bytes);
+	memset(array->data,0,bytes);
 }
 
 void _bbArrayBoundsEx() {
@@ -238,7 +270,8 @@ static void insertObj(BBObj *obj,BBObj *next) {
 
 BBObj *_bbObjNew(BBObjType *type) {
 	if(type->free.next==&type->free) {
-		int obj_size=sizeof(BBObj)+type->fieldCnt*4;
+		const int headerSize=bbObjectHeaderSize();
+		const int obj_size=headerSize+type->fieldCnt*sizeof(BBField);
 		BBObj *o=(BBObj*)bbMalloc(obj_size*OBJ_NEW_INC);
 		for(int k=0;k<OBJ_NEW_INC;++k) {
 			insertObj(o,&type->free);
@@ -249,8 +282,9 @@ BBObj *_bbObjNew(BBObjType *type) {
 	unlinkObj(o);
 	o->type=type;
 	o->ref_cnt=1;
-	o->fields=(BBField*)(o+1);
+	o->fields=(BBField*)((char*)o+bbObjectHeaderSize());
 	for(int k=0;k<type->fieldCnt;++k) {
+		memset(&o->fields[k],0,sizeof(BBField));
 		switch(type->fieldTypes[k]->type) {
 		case BBTYPE_VEC:
 			o->fields[k].VEC=_bbVecAlloc((BBVecType*)type->fieldTypes[k]);

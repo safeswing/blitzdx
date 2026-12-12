@@ -55,7 +55,11 @@ union BBField{
 
 struct BBArray{
 	void *data;
-	int elementType,dims,scales[1];
+	int elementType,dims;
+#ifdef _WIN64
+	BBType *elementTypeInfo;
+#endif
+	int scales[1];
 };
 
 struct BBStr : public std::string{

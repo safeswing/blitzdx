@@ -2,6 +2,11 @@
 #include "std.h"
 #include "nodes.h"
 
+#ifdef _WIN64
+#include <cstdint>
+#include <sstream>
+#endif
+
 //////////////////////////////
 // Sequence of declarations //
 //////////////////////////////
@@ -92,6 +97,12 @@ void VarDeclNode::translate( Codegen *g ){
 			sem_type->structType() || sem_type->vectorType()) ){
 			g->align_data( 8 );
 			g->p_data( "0","_v"+ident );
+		}else if( sem_type==Type::int_type ){
+			// Blitz % values are 32-bit numbers, but x64 runtime APIs also use
+			// them to carry opaque native pointer handles. Keep the scalar value
+			// semantics in the backend while reserving a full-width global slot.
+			g->align_data( 8 );
+			g->p_data( "0","_v"+ident );
 		}else{
 			g->align_data( 4 );
 			g->i_data( 0,"_v"+ident );
@@ -149,7 +160,11 @@ void FuncDeclNode::translate( Codegen *g ){
 	}
 
 	//enter function
-	g->enter( "_f"+ident,size,parameterKinds );
+	TNodeValueKind returnKind = TVK_INT32;
+	if( sem_type->returnType==Type::float_type ) returnKind=TVK_FLOAT32;
+	else if( sem_type->returnType==Type::string_type || sem_type->returnType==Type::null_type ||
+		sem_type->returnType->structType() || sem_type->returnType->vectorType() ) returnKind=TVK_POINTER;
+	g->enter( "_f"+ident,size,parameterKinds,returnKind );
 
 	//initialize locals
 	TNode *t=createVars( sem_env );
@@ -157,7 +172,19 @@ void FuncDeclNode::translate( Codegen *g ){
 	if( g->debug ){
 		string t=genLabel();
 		g->s_data( ident,t );
-		g->code( call( "__bbDebugEnter",local(0),iconst((int)sem_env),global(t) ) );
+		TNode *debugEnv;
+#ifdef _WIN64
+		string envLabel=genLabel();
+		std::ostringstream envAddress;
+		envAddress << reinterpret_cast<std::uintptr_t>(sem_env);
+		g->align_data( 8 );
+		g->p_data( envAddress.str(),envLabel );
+		debugEnv=mem( global(envLabel) );
+		debugEnv->valueKind=TVK_POINTER;
+#else
+		debugEnv=iconst((int)sem_env);
+#endif
+		g->code( call( "__bbDebugEnter",local(0),debugEnv,global(t) ) );
 	}
 
 	//translate statements
@@ -187,7 +214,13 @@ void StructDeclNode::proto( DeclSeq *d,Environ *e ){
 
 void StructDeclNode::semant( Environ *e ){
 	fields->proto( sem_type->fields,e );
-	for( int k=0;k<sem_type->fields->size();++k ) sem_type->fields->decls[k]->offset=k*4;
+	for( int k=0;k<sem_type->fields->size();++k ){
+#ifdef _WIN64
+		sem_type->fields->decls[k]->offset=k*8;
+#else
+		sem_type->fields->decls[k]->offset=k*4;
+#endif
+	}
 }
 
 void StructDeclNode::translate( Codegen *g ){
@@ -203,10 +236,10 @@ void StructDeclNode::translate( Codegen *g ){
 	int k;
 	for( k=0;k<2;++k ){
 		string lab=genLabel();
-		g->i_data( 0,lab );	//fields
+		g->p_data( "0",lab );	//fields
 		g->p_data( lab );	//next
 		g->p_data( lab );	//prev
-		g->i_data( 0 );		//type
+		g->p_data( "0" );		//type
 		g->i_data( -1 );	//ref_cnt
 	}
 

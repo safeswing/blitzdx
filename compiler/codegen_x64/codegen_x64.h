@@ -10,6 +10,9 @@ public:
     virtual void enter(const std::string &label, int frameSize);
     virtual void enter(const std::string &label, int frameSize,
                        const std::vector<TNodeValueKind> &paramKinds);
+    virtual void enter(const std::string &label, int frameSize,
+                       const std::vector<TNodeValueKind> &paramKinds,
+                       TNodeValueKind returnKind);
     virtual void code(TNode *code);
     virtual void leave(TNode *cleanup, int popSize);
     virtual void label(const std::string &label);
@@ -27,6 +30,7 @@ private:
     int maxTempDepth;
     unsigned int labelCounter;
     std::vector<TNodeValueKind> parameterKinds;
+    TNodeValueKind returnKind;
     std::vector<std::string> codeFragments;
     std::vector<std::string> dataFragments;
 
@@ -46,6 +50,9 @@ private:
     void collectCallArguments(TNode *node, std::vector<TNode*> &arguments,
                               std::vector<int> &offsets);
     void compileComparison(TNode *node);
+    void compileFloatComparison(TNode *node);
+    void compileFloatBinary(TNode *node);
+    void compileFloatUnary(TNode *node);
     void compileIntegerBinary(TNode *node);
     void compileAddress(TNode *node);
     void compileUnsupported(int opcode) const;

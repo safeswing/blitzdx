@@ -2,6 +2,11 @@
 #include "std.h"
 #include "nodes.h"
 
+#ifdef _WIN64
+#include <cstdint>
+#include <sstream>
+#endif
+
 //////////////////
 // The program! //
 //////////////////
@@ -55,7 +60,19 @@ void ProgNode::translate( Codegen *g,const vector<UserFunc> &usrfuncs ){
 	if( g->debug ){
 		string t=genLabel();
 		g->s_data( "<main program>",t );
-		g->code( call( "__bbDebugEnter",local(0),iconst((int)sem_env),global(t) ) );
+		TNode *debugEnv;
+#ifdef _WIN64
+		string envLabel=genLabel();
+		std::ostringstream envAddress;
+		envAddress << reinterpret_cast<std::uintptr_t>(sem_env);
+		g->align_data( 8 );
+		g->p_data( envAddress.str(),envLabel );
+		debugEnv=mem( global(envLabel) );
+		debugEnv->valueKind=TVK_POINTER;
+#else
+		debugEnv=iconst((int)sem_env);
+#endif
+		g->code( call( "__bbDebugEnter",local(0),debugEnv,global(t) ) );
 	}
 
 	//no user funcs used!

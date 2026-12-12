@@ -252,6 +252,7 @@
     <PostBuildEvent>
       <Command>if not exist "$(OutDir)" mkdir "$(OutDir)"
 copy /Y "$(BlitzDXFreeImageX64Dir)\FreeImage.dll" "$(OutDir)FreeImage.dll"
+copy /Y "..\freetype\objs\$(Platform)\$(Configuration)\freetype.dll" "$(OutDir)freetype.dll"
 copy /Y "$(BlitzDXFMODCoreX64RuntimeDLL)" "$(OutDir)"
 copy /Y "..\packages\Microsoft.DXSDK.D3DX.9.29.952.8\build\native\release\bin\x64\D3DX9_43.dll" "$(OutDir)D3DX9_43.dll"</Command>
     </PostBuildEvent>

@@ -16,6 +16,13 @@ enum class Register : std::uint8_t {
     R12 = 12, R13 = 13, R14 = 14, R15 = 15
 };
 
+enum class XmmRegister : std::uint8_t {
+    XMM0 = 0, XMM1 = 1, XMM2 = 2, XMM3 = 3,
+    XMM4 = 4, XMM5 = 5, XMM6 = 6, XMM7 = 7,
+    XMM8 = 8, XMM9 = 9, XMM10 = 10, XMM11 = 11,
+    XMM12 = 12, XMM13 = 13, XMM14 = 14, XMM15 = 15
+};
+
 enum class Width : std::uint8_t {
     W32 = 4,
     W64 = 8
@@ -92,11 +99,23 @@ public:
     void movStore(const MemoryOperand &destination, Register source, Width width);
     void lea(Register destination, const MemoryOperand &source);
 
+    void sseRegister(std::uint8_t prefix, std::uint8_t opcode,
+                     XmmRegister destination, XmmRegister source);
+    void sseLoad(std::uint8_t prefix, std::uint8_t opcode,
+                 XmmRegister destination, const MemoryOperand &source);
+    void sseStore(std::uint8_t prefix, std::uint8_t opcode,
+                  const MemoryOperand &destination, XmmRegister source);
+    void sseXmmFromGpr(std::uint8_t prefix, std::uint8_t opcode,
+                       XmmRegister destination, Register source);
+    void sseGprFromXmm(std::uint8_t prefix, std::uint8_t opcode,
+                       Register destination, XmmRegister source);
+
     void binary(BinaryOp operation, Register destination, Register source, Width width);
     void binaryImmediate(BinaryOp operation, Register destination,
                          std::int32_t immediate, Width width);
     void shiftImmediate(ShiftOp operation, Register destination,
                         std::uint8_t amount, Width width);
+    void shiftByCl(ShiftOp operation, Register destination, Width width);
     void negate(Register destination, Width width);
 
     void callRelative(std::int32_t displacement);
@@ -126,7 +145,8 @@ private:
     void emitModRM(std::uint8_t mod, std::uint8_t reg, std::uint8_t rm);
     void emitMemoryModRM(std::uint8_t regField, const MemoryOperand &memory,
                          Width width, bool rexW, std::uint8_t opcode1,
-                         std::uint8_t opcode2 = 0, bool twoByteOpcode = false);
+                         std::uint8_t opcode2 = 0, bool twoByteOpcode = false,
+                         std::uint8_t prefix = 0);
     void emitRegisterModRM(std::uint8_t regField, Register rm, Width width,
                            std::uint8_t opcode1, std::uint8_t opcode2 = 0,
                            bool twoByteOpcode = false, bool rexW = true);

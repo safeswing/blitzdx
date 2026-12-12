@@ -178,7 +178,8 @@ void Encoder::emitRegisterModRM(std::uint8_t regField, Register rm, Width width,
 
 void Encoder::emitMemoryModRM(std::uint8_t regField, const MemoryOperand &memory,
                               Width width, bool rexW, std::uint8_t opcode1,
-                              std::uint8_t opcode2, bool twoByteOpcode) {
+                              std::uint8_t opcode2, bool twoByteOpcode,
+                              std::uint8_t prefix) {
     if (memory.ripRelative && (memory.hasBase || memory.hasIndex))
         throw std::invalid_argument("RIP-relative addressing cannot also use base or index registers");
     if (!memory.ripRelative && !memory.hasBase && !memory.hasIndex)
@@ -241,6 +242,7 @@ void Encoder::emitMemoryModRM(std::uint8_t regField, const MemoryOperand &memory
         }
     }
 
+    if (prefix) emitByte(prefix);
     emitRex(rexW && width == Width::W64, regField >= 8, rexX, rexB);
     if (twoByteOpcode) emitByte(opcode1);
     emitByte(twoByteOpcode ? opcode2 : opcode1);
@@ -311,6 +313,51 @@ void Encoder::lea(Register destination, const MemoryOperand &source) {
                     Width::W64, true, 0x8D);
 }
 
+void Encoder::sseRegister(std::uint8_t prefix, std::uint8_t opcode,
+                          XmmRegister destination, XmmRegister source) {
+    const unsigned dst = static_cast<unsigned>(destination);
+    const unsigned src = static_cast<unsigned>(source);
+    if (prefix) emitByte(prefix);
+    emitRex(false, dst >= 8, false, src >= 8);
+    emitByte(0x0F);
+    emitByte(opcode);
+    emitModRM(3, static_cast<std::uint8_t>(dst), static_cast<std::uint8_t>(src));
+}
+
+void Encoder::sseLoad(std::uint8_t prefix, std::uint8_t opcode,
+                      XmmRegister destination, const MemoryOperand &source) {
+    emitMemoryModRM(static_cast<std::uint8_t>(destination), source,
+                    Width::W32, false, 0x0F, opcode, true, prefix);
+}
+
+void Encoder::sseStore(std::uint8_t prefix, std::uint8_t opcode,
+                       const MemoryOperand &destination, XmmRegister source) {
+    emitMemoryModRM(static_cast<std::uint8_t>(source), destination,
+                    Width::W32, false, 0x0F, opcode, true, prefix);
+}
+
+void Encoder::sseXmmFromGpr(std::uint8_t prefix, std::uint8_t opcode,
+                            XmmRegister destination, Register source) {
+    const unsigned dst = static_cast<unsigned>(destination);
+    const unsigned src = regCode(source);
+    if (prefix) emitByte(prefix);
+    emitRex(false, dst >= 8, false, src >= 8);
+    emitByte(0x0F);
+    emitByte(opcode);
+    emitModRM(3, static_cast<std::uint8_t>(dst), static_cast<std::uint8_t>(src));
+}
+
+void Encoder::sseGprFromXmm(std::uint8_t prefix, std::uint8_t opcode,
+                            Register destination, XmmRegister source) {
+    const unsigned dst = regCode(destination);
+    const unsigned src = static_cast<unsigned>(source);
+    if (prefix) emitByte(prefix);
+    emitRex(false, src >= 8, false, dst >= 8);
+    emitByte(0x0F);
+    emitByte(opcode);
+    emitModRM(3, static_cast<std::uint8_t>(src), static_cast<std::uint8_t>(dst));
+}
+
 void Encoder::binary(BinaryOp operation, Register destination, Register source, Width width) {
     const unsigned dst = regCode(destination);
     const unsigned src = regCode(source);
@@ -364,6 +411,19 @@ void Encoder::shiftImmediate(ShiftOp operation, Register destination,
     emitByte(0xC1);
     emitModRM(3, group, static_cast<std::uint8_t>(dst));
     emitByte(amount);
+}
+
+void Encoder::shiftByCl(ShiftOp operation, Register destination, Width width) {
+    const unsigned dst = regCode(destination);
+    std::uint8_t group = 4;
+    switch (operation) {
+    case ShiftOp::Left: group = 4; break;
+    case ShiftOp::LogicalRight: group = 5; break;
+    case ShiftOp::ArithmeticRight: group = 7; break;
+    }
+    emitRex(width == Width::W64, false, false, dst >= 8);
+    emitByte(0xD3);
+    emitModRM(3, group, static_cast<std::uint8_t>(dst));
 }
 
 void Encoder::negate(Register destination, Width width) {

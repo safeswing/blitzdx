@@ -99,20 +99,31 @@ void ArrayVarNode::semant( Environ *e ){
 
 TNode *ArrayVarNode::translate( Codegen *g ){
 	TNode *t=0;
+#ifdef _WIN64
+	int scaleBase=24;
+#else
+	int scaleBase=12;
+#endif
 	for( int k=0;k<exprs->size();++k ){
 		TNode *e=exprs->exprs[k]->translate( g );
 		if( k ){
-			TNode *s=mem( add( global( "_a"+ident ),iconst( k*4+8 ) ) );
+			TNode *s=mem( add( global( "_a"+ident ),iconst( scaleBase+(k-1)*4 ) ) );
 			e=add( t,mul( e,s ) );
 		}
 		if( g->debug ){
-			TNode *s=mem( add( global( "_a"+ident ),iconst( k*4+12 ) ) );
+			TNode *s=mem( add( global( "_a"+ident ),iconst( scaleBase+k*4 ) ) );
 			t=jumpge( e,s,"__bbArrayBoundsEx" );
 		}else t=e;
 	}
 	TNode *arrayBase=mem( global( "_a"+ident ) );
 	arrayBase->valueKind=TVK_POINTER;
-	t=add( arrayBase,mul( t,iconst( 4 ) ) );
+	int elementSize=4;
+#ifdef _WIN64
+	Type *elementType=sem_decl->type->arrayType()->elementType;
+	if( elementType==Type::string_type || elementType==Type::null_type ||
+		elementType->structType() || elementType->vectorType() ) elementSize=8;
+#endif
+	t=add( arrayBase,mul( t,iconst( elementSize ) ) );
 	return t;
 }
 
@@ -158,6 +169,11 @@ void VectorVarNode::semant( Environ *e ){
 
 TNode *VectorVarNode::translate( Codegen *g ){
 	int sz=4;
+#ifdef _WIN64
+	Type *elementType=vec_type->elementType;
+	if( elementType==Type::string_type || elementType==Type::null_type ||
+		elementType->structType() || elementType->vectorType() ) sz=8;
+#endif
 	TNode *t=0;
 	for( int k=0;k<exprs->size();++k ){
 		TNode *p;

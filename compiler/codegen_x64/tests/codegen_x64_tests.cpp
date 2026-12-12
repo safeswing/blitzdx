@@ -62,6 +62,14 @@ static TNode *localAddress(int offset) {
     return new TNode(IR_LOCAL, 0, 0, offset);
 }
 
+static TNode *floatConstant(float value) {
+    union FloatBits { float f; int i; } bits;
+    bits.f = value;
+    TNode *node = new TNode(IR_CONST, 0, 0, bits.i);
+    node->valueKind = TVK_FLOAT32;
+    return node;
+}
+
 static TNode *localSlot(int offset, TNodeValueKind kind) {
     TNode *memory = new TNode(IR_MEM, localAddress(offset), 0);
     memory->valueKind = kind;
@@ -98,6 +106,17 @@ static std::size_t countOccurrences(const std::string &text, const std::string &
     return count;
 }
 
+static bool containsBytes(const std::vector<unsigned char> &bytes,
+                         const unsigned char *sequence, std::size_t length) {
+    if (!sequence || !length || bytes.size() < length) return false;
+    for (std::size_t i = 0; i + length <= bytes.size(); ++i) {
+        std::size_t j = 0;
+        while (j < length && bytes[i + j] == sequence[j]) ++j;
+        if (j == length) return true;
+    }
+    return false;
+}
+
 static bool testIntegerLocalsAndArithmetic() {
     std::ostringstream output;
     Codegen_x64 codegen(output, false);
@@ -123,6 +142,42 @@ static bool testIntegerLocalsAndArithmetic() {
     TestModule module;
     if (!assembleOutput(assembly, &module)) return false;
     std::cout << "[PASS] integer locals, stack slots, and arithmetic lower to valid x64 bytes\n";
+    return true;
+}
+
+static bool testIntegerHandleSlotsPreservePointerWidth() {
+    std::ostringstream output;
+    Codegen_x64 codegen(output, false);
+    codegen.enter("_x64_integer_handle_test", 4);
+
+    TNode *handleCall = new TNode(IR_CALL,
+        new TNode(IR_GLOBAL, 0, 0, "_native_handle_source"), 0, 0);
+    handleCall->valueKind = TVK_INT32; // legacy runtime signature uses %
+    codegen.code(new TNode(IR_MOVE, handleCall, localSlot(-4, TVK_INT32)));
+
+    TNode *isNonNull = new TNode(IR_SETNE,
+        localSlot(-4, TVK_INT32), new TNode(IR_CONST, 0, 0, 0));
+    codegen.code(new TNode(IR_JUMPT, isNonNull, 0, "_x64_handle_nonnull"));
+    codegen.label("_x64_handle_nonnull");
+
+    TNode *arguments = argumentStore(localSlot(-4, TVK_INT32), 0, TVK_INT32);
+    codegen.code(new TNode(IR_CALL,
+        new TNode(IR_GLOBAL, 0, 0, "_native_handle_consumer"), arguments, 4));
+    codegen.leave(0, 0);
+
+    const std::string assembly = output.str();
+    if (assembly.find("mov qword [r10],rax") == std::string::npos ||
+        assembly.find("mov rax,qword [rax]") == std::string::npos ||
+        assembly.find("cmp rax,rcx") == std::string::npos ||
+        assembly.find("test rax,rax") == std::string::npos ||
+        assembly.find("mov rcx,qword") == std::string::npos ||
+        assembly.find("call _native_handle_consumer") == std::string::npos) {
+        std::cerr << "[FAIL] legacy % handle was truncated in a scalar slot, comparison, or call\n";
+        return false;
+    }
+    TestModule module;
+    if (!assembleOutput(assembly, &module)) return false;
+    std::cout << "[PASS] legacy % handle slots preserve all 64 bits across store, test, and call\n";
     return true;
 }
 
@@ -174,8 +229,7 @@ static bool testStackArgumentAndParameterHomes() {
     codegen.leave(0, 20);
 
     const std::string assembly = output.str();
-    if (assembly.find("mov dword [rbp-") == std::string::npos ||
-        assembly.find("mov qword [rbp-") == std::string::npos ||
+    if (assembly.find("mov qword [rbp-") == std::string::npos ||
         assembly.find("mov rax,qword [rbp+48]") == std::string::npos) {
         std::cerr << "[FAIL] parameter home slots or fifth stack argument\n";
         return false;
@@ -218,26 +272,95 @@ static bool testDivisionAndBranchLabels() {
     return true;
 }
 
-static bool testRejectsUnsupportedFloatArithmetic() {
+static bool testVariableCountShifts() {
     std::ostringstream output;
     Codegen_x64 codegen(output, false);
-    codegen.enter("_x64_float_rejection", 0);
-    TNode *floatNode = new TNode(IR_FADD,
-        new TNode(IR_CONST, 0, 0, 0x3f800000),
-        new TNode(IR_CONST, 0, 0, 0x40000000));
-    try {
-        codegen.code(floatNode);
-    } catch (const Ex &error) {
-        codegen.leave(0, 0);
-        if (std::string(error.ex).find("floating-point") == std::string::npos) {
-            std::cerr << "[FAIL] unsupported float error was not explicit\n";
+    codegen.enter("_x64_variable_shifts", 20);
+
+    const int operations[] = { IR_SHL, IR_SHR, IR_SAR };
+    const char *instructions[] = { "shl eax,cl", "shr eax,cl", "sar eax,cl" };
+    for (int i = 0; i < 3; ++i) {
+        TNode *shift = new TNode(operations[i], localSlot(-4, TVK_INT32),
+                                 localSlot(-8, TVK_INT32));
+        codegen.code(new TNode(IR_MOVE, shift, localSlot(-12 - i * 4, TVK_INT32)));
+    }
+    codegen.leave(0, 0);
+
+    const std::string assembly = output.str();
+    for (int i = 0; i < 3; ++i) {
+        if (assembly.find(instructions[i]) == std::string::npos) {
+            std::cerr << "[FAIL] variable-count shift lowering for " << instructions[i] << '\n';
             return false;
         }
-        std::cout << "[PASS] floating-point arithmetic fails explicitly instead of emitting incorrect code\n";
-        return true;
     }
-    std::cerr << "[FAIL] unsupported float arithmetic was accepted\n";
-    return false;
+    TestModule module;
+    if (!assembleOutput(assembly, &module)) return false;
+    std::cout << "[PASS] variable-count SHL, SHR, and SAR use CL and assemble\n";
+    return true;
+}
+
+static bool testFloatArithmeticComparisonsAndConversions() {
+    std::ostringstream output;
+    Codegen_x64 codegen(output, false);
+    codegen.enter("_x64_float_ops", 16);
+
+    TNode *product = new TNode(IR_FMUL, floatConstant(2.0f), floatConstant(3.0f));
+    TNode *sum = new TNode(IR_FADD, floatConstant(1.25f), product);
+    TNode *difference = new TNode(IR_FSUB, sum, floatConstant(1.0f));
+    TNode *quotient = new TNode(IR_FDIV, difference, floatConstant(2.0f));
+    codegen.code(new TNode(IR_MOVE, quotient, localSlot(-4, TVK_FLOAT32)));
+    codegen.code(new TNode(IR_MOVE,
+        new TNode(IR_FNEG, localSlot(-4, TVK_FLOAT32), 0), localSlot(-8, TVK_FLOAT32)));
+    codegen.code(new TNode(IR_MOVE,
+        new TNode(IR_FCAST, new TNode(IR_CONST, 0, 0, 7), 0), localSlot(-12, TVK_FLOAT32)));
+    codegen.code(new TNode(IR_MOVE,
+        new TNode(IR_CAST, localSlot(-4, TVK_FLOAT32), 0), localSlot(-16, TVK_INT32)));
+    const int floatComparisons[] = {
+        IR_FSETLT, IR_FSETLE, IR_FSETGT, IR_FSETGE, IR_FSETEQ, IR_FSETNE
+    };
+    for (int i = 0; i < 6; ++i) {
+        const std::string label = std::string("_x64_float_compare_") + std::to_string(i);
+        TNode *comparison = new TNode(floatComparisons[i],
+            localSlot(-4, TVK_FLOAT32), floatConstant(7.0f));
+        codegen.code(new TNode(IR_JUMPT, comparison, 0, label));
+        codegen.label(label);
+    }
+    codegen.leave(0, 0);
+
+    const std::string assembly = output.str();
+    if (assembly.find("addss xmm1,xmm0") == std::string::npos ||
+        assembly.find("subss xmm1,xmm0") == std::string::npos ||
+        assembly.find("mulss xmm1,xmm0") == std::string::npos ||
+        assembly.find("divss xmm1,xmm0") == std::string::npos ||
+        assembly.find("movss dword [r10],xmm0") == std::string::npos ||
+        assembly.find("cvtsi2ss xmm0,eax") == std::string::npos ||
+        assembly.find("cvttss2si eax,xmm0") == std::string::npos ||
+        assembly.find("ucomiss xmm1,xmm0") == std::string::npos ||
+        assembly.find("jb __x64_fcmp_true_") == std::string::npos ||
+        assembly.find("jbe __x64_fcmp_true_") == std::string::npos ||
+        assembly.find("ja __x64_fcmp_true_") == std::string::npos ||
+        assembly.find("jae __x64_fcmp_true_") == std::string::npos ||
+        assembly.find("je __x64_fcmp_true_") == std::string::npos ||
+        assembly.find("jne __x64_fcmp_true_") == std::string::npos ||
+        assembly.find("jp __x64_fcmp_") == std::string::npos) {
+        std::cerr << "[FAIL] float arithmetic, comparison, storage, or conversions were not lowered\n";
+        return false;
+    }
+    TestModule module;
+    if (!assembleOutput(assembly, &module)) return false;
+    const unsigned char addssBytes[] = { 0xF3, 0x0F, 0x58, 0xC8 };
+    const unsigned char movdBytes[] = { 0x66, 0x0F, 0x6E, 0xC0 };
+    const unsigned char cvtsiBytes[] = { 0xF3, 0x0F, 0x2A, 0xC0 };
+    const unsigned char cvttBytes[] = { 0xF3, 0x0F, 0x2C, 0xC0 };
+    if (!containsBytes(module.bytes, addssBytes, sizeof(addssBytes)) ||
+        !containsBytes(module.bytes, movdBytes, sizeof(movdBytes)) ||
+        !containsBytes(module.bytes, cvtsiBytes, sizeof(cvtsiBytes)) ||
+        !containsBytes(module.bytes, cvttBytes, sizeof(cvttBytes))) {
+        std::cerr << "[FAIL] SSE opcode bytes do not match the required x64 encodings\n";
+        return false;
+    }
+    std::cout << "[PASS] float storage, SSE arithmetic, comparisons, and int conversions assemble\n";
+    return true;
 }
 
 
@@ -321,8 +444,8 @@ static bool testChainedLocalInitialization() {
     codegen.leave(0, 0);
 
     const std::string assembly = output.str();
-    const std::size_t firstStore = assembly.find("mov dword [r10],eax");
-    const std::size_t secondStore = assembly.find("mov dword [r10],eax", firstStore + 1);
+    const std::size_t firstStore = assembly.find("mov qword [r10],rax");
+    const std::size_t secondStore = assembly.find("mov qword [r10],rax", firstStore + 1);
     if (firstStore == std::string::npos || secondStore == std::string::npos) {
         std::cerr << "[FAIL] chained local initialization did not emit both stores\n";
         return false;
@@ -356,38 +479,95 @@ static bool testAbsoluteSymbolPointerDataUsesAbs64Relocation() {
     return true;
 }
 
-static bool testFloatParametersAreRejected() {
+static bool testMixedFloatCallsAndFloatFunctionAbi() {
     std::ostringstream output;
     Codegen_x64 codegen(output, false);
-    std::vector<TNodeValueKind> parameters(1, TVK_FLOAT32);
-    try {
-        codegen.enter("_x64_float_parameter_test", 0, parameters);
-    } catch (const Ex &error) {
-        if (std::string(error.ex).find("floating-point function parameters") == std::string::npos) {
-            std::cerr << "[FAIL] float parameter rejection was not explicit\n";
-            return false;
-        }
-        std::cout << "[PASS] floating-point parameters are rejected until XMM argument lowering exists\n";
-        return true;
+    codegen.enter("_x64_mixed_float_call", 8);
+    TNode *arguments = new TNode(IR_SEQ,
+        argumentStore(new TNode(IR_CONST, 0, 0, 17), 0, TVK_INT32),
+        new TNode(IR_SEQ,
+            argumentStore(floatConstant(1.5f), 4, TVK_FLOAT32),
+            new TNode(IR_SEQ,
+                argumentStore(new TNode(IR_GLOBAL, 0, 0, "_pointer_argument"), 8, TVK_POINTER),
+                new TNode(IR_SEQ,
+                    argumentStore(floatConstant(2.5f), 12, TVK_FLOAT32),
+                    new TNode(IR_SEQ,
+                        argumentStore(floatConstant(3.5f), 16, TVK_FLOAT32),
+                        argumentStore(new TNode(IR_CONST, 0, 0, 23), 20, TVK_INT32))))));
+    TNode *mixedCall = new TNode(IR_FCALL,
+        new TNode(IR_GLOBAL, 0, 0, "_mixed_float_pointer_call"), arguments, 24);
+    mixedCall->valueKind = TVK_FLOAT32;
+    codegen.code(new TNode(IR_MOVE, mixedCall, localSlot(-4, TVK_FLOAT32)));
+    codegen.leave(0, 0);
+
+    std::ostringstream functionOutput;
+    Codegen_x64 functionCodegen(functionOutput, false);
+    std::vector<TNodeValueKind> parameters;
+    parameters.push_back(TVK_INT32);
+    parameters.push_back(TVK_FLOAT32);
+    parameters.push_back(TVK_POINTER);
+    parameters.push_back(TVK_FLOAT32);
+    parameters.push_back(TVK_FLOAT32);
+    functionCodegen.enter("_x64_float_function", 4, parameters, TVK_FLOAT32);
+    TNode *fifthParameter = new TNode(IR_MEM, localAddress(36), 0);
+    fifthParameter->valueKind = TVK_FLOAT32;
+    functionCodegen.code(new TNode(IR_FRETURN, fifthParameter, 0, "_x64_float_leave"));
+    functionCodegen.label("_x64_float_leave");
+    functionCodegen.leave(new TNode(IR_CALL,
+        new TNode(IR_GLOBAL, 0, 0, "_float_cleanup"), 0, 0), 20);
+
+    const std::string assembly = output.str();
+    const std::string functionAssembly = functionOutput.str();
+    if (assembly.find("mov rcx,qword") == std::string::npos ||
+        assembly.find("movss xmm1,dword") == std::string::npos ||
+        assembly.find("mov r8,qword") == std::string::npos ||
+        assembly.find("movss xmm3,dword") == std::string::npos ||
+        assembly.find("mov dword [rsp+32],eax") == std::string::npos ||
+        assembly.find("mov qword [rsp+40],rax") == std::string::npos ||
+        assembly.find("sub rsp,48") == std::string::npos ||
+        assembly.find("call _mixed_float_pointer_call") == std::string::npos ||
+        functionAssembly.find("movss dword [rbp-") == std::string::npos ||
+        functionAssembly.find("movss xmm4,dword [rbp+48]") == std::string::npos ||
+        functionAssembly.find("call _float_cleanup") == std::string::npos ||
+        functionAssembly.find("movss xmm0,dword [rbp-") == std::string::npos) {
+        std::cerr << "[FAIL] mixed positional float ABI, stack spill, or float return lowering\n";
+        return false;
     }
-    std::cerr << "[FAIL] unsupported floating-point parameter was accepted\n";
-    return false;
+    TestModule callModule;
+    TestModule functionModule;
+    if (!assembleOutput(assembly, &callModule)) return false;
+    if (!assembleOutput(functionAssembly, &functionModule)) return false;
+    std::cout << "[PASS] mixed XMM/GPR calls, stack spills, float parameters/returns, and cleanup\n";
+    return true;
 }
 
-static bool testDebugCompilationIsRejected() {
+static bool testDebugCodeGenerationIsEnabled() {
     std::ostringstream output;
     try {
         Codegen_x64 codegen(output, true);
-    } catch (const Ex &error) {
-        if (std::string(error.ex).find("debug builds are disabled") == std::string::npos) {
-            std::cerr << "[FAIL] debug compilation rejection was not explicit\n";
+        codegen.enter("_x64_debug_test", 8);
+        codegen.code(new TNode(IR_CALL, new TNode(IR_GLOBAL, 0, 0, "_bbDebugStmt"), 0, 0));
+        TNode *checkedIndex = new TNode(IR_JUMPGE, localSlot(-4, TVK_INT32),
+                                        new TNode(IR_CONST, 0, 0, 10), "_x64_debug_bounds");
+        codegen.code(new TNode(IR_MOVE, checkedIndex, localSlot(-8, TVK_INT32)));
+        codegen.label("_x64_debug_bounds");
+        TNode *nullCheck = new TNode(IR_JUMPF, localSlot(-4, TVK_POINTER), 0, "_x64_debug_null");
+        codegen.code(new TNode(IR_MOVE, nullCheck, localSlot(-8, TVK_INT32)));
+        codegen.label("_x64_debug_null");
+        codegen.leave(0, 0);
+        if (output.str().find("jge _x64_debug_bounds") == std::string::npos ||
+            output.str().find("jz _x64_debug_null") == std::string::npos) {
+            std::cerr << "[FAIL] debug bounds/null-check expressions did not branch to trap labels\n";
             return false;
         }
-        std::cout << "[PASS] debugger-enabled compilation is rejected until PE32+ debugger metadata is ready\n";
+        TestModule module;
+        if (!assembleOutput(output.str(), &module)) return false;
+        std::cout << "[PASS] debug-enabled x64 code generation and runtime call assemble\n";
         return true;
+    } catch (const Ex &error) {
+        std::cerr << "[FAIL] x64 debug code generation threw: " << error.ex << '\n';
+        return false;
     }
-    std::cerr << "[FAIL] unsupported debug compilation was accepted\n";
-    return false;
 }
 
 static bool testSequenceValueDoesNotExecuteSideEffectsTwice() {
@@ -401,7 +581,7 @@ static bool testSequenceValueDoesNotExecuteSideEffectsTwice() {
     codegen.leave(0, 0);
 
     const std::string assembly = output.str();
-    const std::string storeInstruction = "mov dword [r10],eax";
+    const std::string storeInstruction = "mov qword [r10],rax";
     const std::size_t first = assembly.find(storeInstruction);
     const std::size_t second = assembly.find(storeInstruction, first == std::string::npos ? 0 : first + 1);
     // One store belongs to the nested IR_MOVE. The outer IR_MOVE stores the
@@ -517,22 +697,25 @@ static bool testVoidFunctionReturnJumpsToEpilogue() {
 }
 
 int main() {
+    std::cout.setf(std::ios::unitbuf);
     const bool a = testIntegerLocalsAndArithmetic();
-    const bool b = testWindowsX64CallArguments();
-    const bool c = testStackArgumentAndParameterHomes();
-    const bool d = testDivisionAndBranchLabels();
-    const bool e = testRejectsUnsupportedFloatArithmetic();
-    const bool f = testPointerArithmeticUsesSignExtension();
-    const bool g = testIndirectCallAndCleanupPreservesReturn();
-    const bool h = testPointerDataZeroInitialization();
-    const bool i = testChainedLocalInitialization();
-    const bool j = testVoidFunctionReturnJumpsToEpilogue();
-    const bool k = testSequenceValueDoesNotExecuteSideEffectsTwice();
-    const bool l = testAbsoluteSymbolPointerDataUsesAbs64Relocation();
-    const bool m = testFloatParametersAreRejected();
-    const bool n = testDebugCompilationIsRejected();
-    const bool o = testNestedGosubUsesAlignedContinuationSlots();
-    if (!(a && b && c && d && e && f && g && h && i && j && k && l && m && n && o)) return 1;
+    const bool b = testIntegerHandleSlotsPreservePointerWidth();
+    const bool c = testWindowsX64CallArguments();
+    const bool d = testStackArgumentAndParameterHomes();
+    const bool e = testDivisionAndBranchLabels();
+    const bool f = testFloatArithmeticComparisonsAndConversions();
+    const bool g = testPointerArithmeticUsesSignExtension();
+    const bool h = testIndirectCallAndCleanupPreservesReturn();
+    const bool i = testPointerDataZeroInitialization();
+    const bool j = testChainedLocalInitialization();
+    const bool k = testVoidFunctionReturnJumpsToEpilogue();
+    const bool l = testSequenceValueDoesNotExecuteSideEffectsTwice();
+    const bool m = testAbsoluteSymbolPointerDataUsesAbs64Relocation();
+    const bool n = testMixedFloatCallsAndFloatFunctionAbi();
+    const bool o = testDebugCodeGenerationIsEnabled();
+    const bool p = testNestedGosubUsesAlignedContinuationSlots();
+    const bool q = testVariableCountShifts();
+    if (!(a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && p && q)) return 1;
     std::cout << "All X64.17 code generator regression tests passed.\n";
     return 0;
 }

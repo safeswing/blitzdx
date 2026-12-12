@@ -51,7 +51,12 @@ void Tabber::OnSize( UINT type,int w,int h ){
 BOOL Tabber::OnEraseBkgnd( CDC *dc ){
 	CRect c;GetClientRect( &c );
 
-	HBRUSH hb=(HBRUSH)GetClassLong( m_hWnd,GCL_HBRBACKGROUND );
+	HBRUSH hb;
+#ifdef _WIN64
+	hb=(HBRUSH)(ULONG_PTR)GetClassLongPtr( m_hWnd,GCLP_HBRBACKGROUND );
+#else
+	hb=(HBRUSH)GetClassLong( m_hWnd,GCL_HBRBACKGROUND );
+#endif
 	CBrush br;br.Attach( hb );
 
 	if( curr<0 ) dc->FillRect( &c,&br );

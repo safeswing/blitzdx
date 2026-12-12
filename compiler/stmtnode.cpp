@@ -105,16 +105,16 @@ void DimNode::semant( Environ *e ){
 }
 
 void DimNode::translate( Codegen *g ){
-#ifdef _WIN64
-	Type *elementType=sem_type->elementType;
-	if( elementType==Type::string_type || elementType==Type::null_type ||
-		elementType->structType() || elementType->vectorType() )
-		ex( "X64.14 pointer-valued array elements require the x64 array runtime layout migration" );
-#endif
 	TNode *t;
+	int scaleBase;
+#ifdef _WIN64
+	scaleBase=24;
+#else
+	scaleBase=12;
+#endif
 	g->code( call( "__bbUndimArray",global( "_a"+ident ) ) );
 	for( int k=0;k<exprs->size();++k ){
-		t=add( global( "_a"+ident ),iconst( k*4+12 ) );
+		t=add( global( "_a"+ident ),iconst( k*4+scaleBase ) );
 		t=move( exprs->exprs[k]->translate(g),mem( t ) );
 		g->code( t );
 	}
@@ -127,6 +127,7 @@ void DimNode::translate( Codegen *g ){
 	if( ty==Type::int_type ) et=1;
 	else if( ty==Type::float_type ) et=2;
 	else if( ty==Type::string_type ) et=3;
+	else if( ty->vectorType() ) et=6;
 	else et=5;
 
 #ifdef _WIN64
@@ -138,6 +139,10 @@ void DimNode::translate( Codegen *g ){
 #endif
 	g->i_data( et );
 	g->i_data( exprs->size() );
+	#ifdef _WIN64
+	if( et==6 ) g->p_data( sem_type->arrayType()->elementType->vectorType()->label );
+	else g->p_data( "0" );
+	#endif
 	for( int k=0;k<exprs->size();++k ) g->i_data( 0 );
 }
 
