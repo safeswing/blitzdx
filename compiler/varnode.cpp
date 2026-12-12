@@ -2,20 +2,35 @@
 #include "std.h"
 #include "nodes.h"
 
+static TNodeValueKind valueKindForType(Type *type) {
+	if (type == Type::float_type) return TVK_FLOAT32;
+	if (type == Type::string_type || type == Type::null_type ||
+		type->structType() || type->vectorType()) return TVK_POINTER;
+	return TVK_INT32;
+}
+
 //////////////////////////////////
 // Common get/set for variables //
 //////////////////////////////////
 TNode *VarNode::load( Codegen *g ){
 	TNode *t=translate( g );
-	if( sem_type==Type::string_type ) return call( "__bbStrLoad",t );
-	return mem( t );
+	if( sem_type==Type::string_type ) {
+		TNode *value=call( "__bbStrLoad",t );
+		value->valueKind=TVK_POINTER;
+		return value;
+	}
+	TNode *value=mem( t );
+	value->valueKind=valueKindForType(sem_type);
+	return value;
 }
 
 TNode *VarNode::store( Codegen *g,TNode *n ){
 	TNode *t=translate( g );
 	if( sem_type->structType() ) return call( "__bbObjStore",t,n );
 	if( sem_type==Type::string_type ) return call( "__bbStrStore",t,n );
-	return move( n,mem( t ) );
+	TNode *dest=mem( t );
+	dest->valueKind=valueKindForType(sem_type);
+	return move( n,dest );
 }
 
 bool VarNode::isObjParam(){
@@ -36,7 +51,9 @@ TNode *DeclVarNode::translate( Codegen *g ){
 TNode *DeclVarNode::store( Codegen *g,TNode *n ){
 	if( isObjParam() ){
 		TNode *t=translate( g );
-		return move( n,mem( t ) );
+		TNode *dest=mem( t );
+		dest->valueKind=TVK_POINTER;
+		return move( n,dest );
 	}
 	return VarNode::store( g,n );
 }
@@ -93,7 +110,9 @@ TNode *ArrayVarNode::translate( Codegen *g ){
 			t=jumpge( e,s,"__bbArrayBoundsEx" );
 		}else t=e;
 	}
-	t=add( mem( global( "_a"+ident ) ),mul( t,iconst( 4 ) ) );
+	TNode *arrayBase=mem( global( "_a"+ident ) );
+	arrayBase->valueKind=TVK_POINTER;
+	t=add( arrayBase,mul( t,iconst( 4 ) ) );
 	return t;
 }
 
@@ -112,7 +131,8 @@ void FieldVarNode::semant( Environ *e ){
 TNode *FieldVarNode::translate( Codegen *g ){
 	TNode *t=expr->translate( g );
 	if( g->debug ) t=jumpf( t,"__bbNullObjEx" );
-	t=mem( t );if( g->debug ) t=jumpf( t,"__bbNullObjEx" );
+	t=mem( t );	t->valueKind=TVK_POINTER;
+	if( g->debug ) t=jumpf( t,"__bbNullObjEx" );
 	return add( t,iconst( sem_field->offset ) );
 }
 
@@ -154,5 +174,7 @@ TNode *VectorVarNode::translate( Codegen *g ){
 		sz=sz*vec_type->sizes[k];
 		t=t ? add( t,p ) : p;
 	}
-	return add( t,expr->translate( g ) );
+	TNode *base=expr->translate( g );
+	base->valueKind=TVK_POINTER;
+	return add( t,base );
 }

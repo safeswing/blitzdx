@@ -220,6 +220,7 @@
     </Lib>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="assem_x64\encoder_x64.cpp" />
     <ClCompile Include="assem_x86\asm_insts.cpp" Condition="'$(Platform)'=='Win32'">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Use</PrecompiledHeader>
       <PrecompiledHeaderFile Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">../std.h</PrecompiledHeaderFile>

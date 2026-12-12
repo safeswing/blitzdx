@@ -1,6 +1,9 @@
 
 #include "std.h"
 #include "linker.h"
+#ifdef _WIN64
+#include "linker_x64.inl"
+#else
 #include "image_util.h"
 
 class BBModule : public Module{
@@ -198,3 +201,4 @@ bool BBModule::createExe( const char *exe_file,const char *dll_file ){
 
 	return true;
 }
+#endif // _WIN64

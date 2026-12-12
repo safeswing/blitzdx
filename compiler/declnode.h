@@ -32,9 +32,10 @@ struct DeclSeqNode : public Node{
 struct VarDeclNode : public DeclNode{
 	string ident,tag;
 	int kind;bool constant;
+	Type *sem_type;
 	ExprNode *expr;
 	DeclVarNode *sem_var;
-	VarDeclNode( const string &i,const string &t,int k,bool c,ExprNode *e ):ident(i),tag(t),kind(k),constant(c),expr(e),sem_var(0){}
+	VarDeclNode( const string &i,const string &t,int k,bool c,ExprNode *e ):ident(i),tag(t),kind(k),constant(c),sem_type(0),expr(e),sem_var(0){}
 	~VarDeclNode(){ delete expr;delete sem_var; }
 	void proto( DeclSeq *d,Environ *e );
 	void semant( Environ *e );

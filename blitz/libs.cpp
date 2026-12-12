@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <sstream>
 #include <iomanip>
+#include <cstdint>
 
 int bcc_ver;
 int lnk_ver;
@@ -118,11 +119,11 @@ static const char *linkRuntime(){
 
 		string s( sym );
 
-		int pc=runtimeLib->symValue(sym);
+		std::uintptr_t pc=runtimeLib->symValue(sym);
 
 		//internal?
 		if( s[0]=='_' ){
-			runtimeModule->addSymbol( ("_"+s).c_str(),pc );
+			runtimeModule->addSymbolAddress( ("_"+s).c_str(),pc );
 			continue;
 		}
 
@@ -193,7 +194,7 @@ static const char *linkRuntime(){
 		FuncType *f=d_new FuncType( t,params,false,cfunc );
 		n=tolower(n);
 		runtimeEnviron->funcDecls->insertDecl( n,f,DECL_FUNC );
-		runtimeModule->addSymbol( ("_f"+n).c_str(),pc );
+		runtimeModule->addSymbolAddress( ("_f"+n).c_str(),pc );
 	}
 	return 0;
 }

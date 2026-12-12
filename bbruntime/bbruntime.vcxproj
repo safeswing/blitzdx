@@ -247,9 +247,9 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="basic.cpp">
+	  <PrecompiledHeaderFile Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">std.h</PrecompiledHeaderFile>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Use</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Use</PrecompiledHeader>
-      <PrecompiledHeaderFile Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">std.h</PrecompiledHeaderFile>
     </ClCompile>
     <ClCompile Include="bbaudio.cpp" />
     <ClCompile Include="bbbank.cpp" />

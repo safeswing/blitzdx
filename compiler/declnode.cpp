@@ -76,6 +76,7 @@ void VarDeclNode::proto( DeclSeq *d,Environ *e ){
 		}
 	}else if( constant ) ex( "Constants must be initialized" );
 
+	sem_type=ty;
 	Decl *decl=d->insertDecl( ident,ty,kind,defType );
 	if( !decl ) ex( "Duplicate variable name" );
 	if( expr ) sem_var=d_new DeclVarNode( decl );
@@ -86,8 +87,19 @@ void VarDeclNode::semant( Environ *e ){
 
 void VarDeclNode::translate( Codegen *g ){
 	if( kind & DECL_GLOBAL ){
+#ifdef _WIN64
+		if( sem_type && (sem_type==Type::string_type || sem_type==Type::null_type ||
+			sem_type->structType() || sem_type->vectorType()) ){
+			g->align_data( 8 );
+			g->p_data( "0","_v"+ident );
+		}else{
+			g->align_data( 4 );
+			g->i_data( 0,"_v"+ident );
+		}
+#else
 		g->align_data( 4 );
 		g->i_data( 0,"_v"+ident );
+#endif
 	}
 	if( expr ) g->code( sem_var->store( g,expr->translate( g ) ) );
 }
@@ -125,8 +137,19 @@ void FuncDeclNode::translate( Codegen *g ){
 	//var offsets
 	int size=enumVars( sem_env );
 
+	// Preserve the legacy four-byte Blitz value slots in the IR while telling
+	// the x64 backend which incoming positional registers contain pointers.
+	vector<TNodeValueKind> parameterKinds;
+	for( int p=0;p<sem_type->params->size();++p ){
+		Type *type=sem_type->params->decls[p]->type;
+		if( type==Type::float_type ) parameterKinds.push_back( TVK_FLOAT32 );
+		else if( type==Type::string_type || type==Type::null_type ||
+			type->structType() || type->vectorType() ) parameterKinds.push_back( TVK_POINTER );
+		else parameterKinds.push_back( TVK_INT32 );
+	}
+
 	//enter function
-	g->enter( "_f"+ident,size );
+	g->enter( "_f"+ident,size,parameterKinds );
 
 	//initialize locals
 	TNode *t=createVars( sem_env );
@@ -277,5 +300,12 @@ void VectorDeclNode::translate( Codegen *g ){
 	else if( VectorType *v=type->vectorType() ) t=v->label;
 	g->p_data( t );
 
-	if( kind==DECL_GLOBAL ) g->i_data( 0,"_v"+ident );
+	if( kind==DECL_GLOBAL ){
+#ifdef _WIN64
+		g->align_data( 8 );
+		g->p_data( "0","_v"+ident );
+#else
+		g->i_data( 0,"_v"+ident );
+#endif
+	}
 }

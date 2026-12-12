@@ -4,6 +4,14 @@
 
 set<string> Node::usedfuncs;
 
+static TNodeValueKind valueKindForType(Type *type) {
+	if (!type) return TVK_UNKNOWN;
+	if (type == Type::float_type) return TVK_FLOAT32;
+	if (type == Type::string_type || type == Type::null_type ||
+		type->structType() || type->vectorType()) return TVK_POINTER;
+	return TVK_INT32;
+}
+
 ///////////////////////////////
 // generic exception thrower //
 ///////////////////////////////
@@ -78,6 +86,7 @@ TNode *Node::createVars( Environ *e ){
 		if( !t ) t=d_new TNode( IR_CONST,0,0,0 );
 		TNode *p=d_new TNode( IR_LOCAL,0,0,d->offset );
 		p=d_new TNode( IR_MEM,p,0 );
+		p->valueKind=valueKindForType(d->type);
 		t=d_new TNode( IR_MOVE,t,p );
 	}
 	//initialize vectors
@@ -87,8 +96,11 @@ TNode *Node::createVars( Environ *e ){
 		VectorType *v=d->type->vectorType();
 		if( !v ) continue;
 		TNode *p=call( "__bbVecAlloc",global( v->label ) );
+		p->valueKind=TVK_POINTER;
 		TNode *m=d->kind==DECL_GLOBAL ? global( "_v"+d->name ) : local( d->offset );
-		p=move( p,mem( m ) );
+		TNode *dest=mem( m );
+		dest->valueKind=TVK_POINTER;
+		p=move( p,dest );
 		if( t ) t=seq( t,p );
 		else t=p;
 	}
@@ -108,18 +120,21 @@ TNode *Node::deleteVars( Environ *e ){
 			if( d->kind==DECL_LOCAL || d->kind==DECL_PARAM ){
 				func="__bbStrRelease";
 				p1=mem( local( d->offset ) );
+				p1->valueKind=TVK_POINTER;
 				p2=0;
 			}
 		}else if( type->structType() ){
 			if( d->kind==DECL_LOCAL ){
 				func="__bbObjRelease";
 				p1=mem( local( d->offset ) );
+				p1->valueKind=TVK_POINTER;
 				p2=0;
 			}
 		}else if( VectorType *v=type->vectorType() ){
 			if( d->kind==DECL_LOCAL ){
 				func="__bbVecFree";
 				p1=mem( local( d->offset ) );
+				p1->valueKind=TVK_POINTER;
 				p2=global( v->label );
 			}
 		}
@@ -228,6 +243,7 @@ TNode *Node::seq( TNode *l,TNode *r ){
 }
 
 TNode *Node::move( TNode *src,TNode *dest ){
+	if( dest && dest->valueKind==TVK_UNKNOWN && src ) dest->valueKind=src->valueKind;
 	return d_new TNode( IR_MOVE,src,dest );
 }
 

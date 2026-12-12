@@ -11,6 +11,7 @@
 using namespace std;
 
 #include <map>
+#include <cstdint>
 #include <eh.h>
 #include <float.h>
 
@@ -87,10 +88,10 @@ const char *Runtime::nextSym(){
 	return (sym_it++)->first;
 }
 
-int Runtime::symValue( const char *sym ){
+std::uintptr_t Runtime::symValue( const char *sym ){
 	map<const char*,void*>::iterator it=syms.find( sym );
-	if( it!=syms.end() ) return (int)it->second;
-	return -1;
+	if( it!=syms.end() ) return reinterpret_cast<std::uintptr_t>(it->second);
+	return static_cast<std::uintptr_t>(-1);
 }
 
 void Runtime::startup( HINSTANCE h ){
@@ -164,6 +165,9 @@ Runtime *_cdecl runtimeGetRuntime(){
 
 /********************** BUTT UGLY DLL->EXE HOOK! *************************/
 
+#ifdef _WIN64
+#include "runtime_x64.inl"
+#else
 static void *module_pc;
 static map<string,int> module_syms;
 static map<string,int> runtime_syms;
@@ -318,4 +322,4 @@ int __stdcall bbWinMain(){
 	ExitProcess(0);
 	return 0;
 }
-
+#endif // _WIN64

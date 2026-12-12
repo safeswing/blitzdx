@@ -2,20 +2,635 @@
 #include "../ex.h"
 #include "codegen_x64.h"
 
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <sstream>
+
+namespace {
+
+static std::string numberText(int value) {
+    std::ostringstream stream;
+    stream << value;
+    return stream.str();
+}
+
+static std::string displacementText(int displacement) {
+    if (displacement < 0) return "-" + numberText(-displacement);
+    if (displacement > 0) return "+" + numberText(displacement);
+    return std::string();
+}
+
+static bool isPointerKind(TNodeValueKind kind) {
+    return kind == TVK_POINTER || kind == TVK_ADDRESS;
+}
+
+static const char *parameterRegister(int index, bool wide) {
+    static const char *wideNames[] = { "rcx", "rdx", "r8", "r9" };
+    static const char *dwordNames[] = { "ecx", "edx", "r8d", "r9d" };
+    if (index < 0 || index >= 4) return 0;
+    return wide ? wideNames[index] : dwordNames[index];
+}
+
+static const char *conditionSuffix(int opcode) {
+    switch (opcode) {
+    case IR_SETEQ: return "e";
+    case IR_SETNE: return "ne";
+    case IR_SETLT: return "l";
+    case IR_SETGT: return "g";
+    case IR_SETLE: return "le";
+    case IR_SETGE: return "ge";
+    default: return 0;
+    }
+}
+
+} // namespace
+
 Codegen_x64::Codegen_x64(std::ostream &out, bool debug)
-    : Codegen(out, debug) {
+    : Codegen(out, debug), inCode(false), functionLabel(), logicalFrameSize(0),
+      tempDepth(0), maxTempDepth(0), labelCounter(0), parameterKinds(),
+      codeFragments(), dataFragments() {
+    if (debug) throw Ex("X64.14 debug builds are disabled until debugger pointer metadata is migrated to PE32+");
 }
 
-void Codegen_x64::notImplemented() const {
-    throw Ex("The x64 code generator is not implemented yet. X64.1 establishes the architecture-specific compiler boundary; x64 code emission is not enabled.");
+void Codegen_x64::enter(const std::string &label, int frameSize) {
+    const std::vector<TNodeValueKind> noParameters;
+    enter(label, frameSize, noParameters);
 }
 
-void Codegen_x64::enter(const std::string &, int) { notImplemented(); }
-void Codegen_x64::code(TNode *) { notImplemented(); }
-void Codegen_x64::leave(TNode *, int) { notImplemented(); }
-void Codegen_x64::label(const std::string &) { notImplemented(); }
-void Codegen_x64::i_data(int, const std::string &) { notImplemented(); }
-void Codegen_x64::s_data(const std::string &, const std::string &) { notImplemented(); }
-void Codegen_x64::p_data(const std::string &, const std::string &) { notImplemented(); }
-void Codegen_x64::align_data(int) { notImplemented(); }
-void Codegen_x64::flush() { notImplemented(); }
+void Codegen_x64::enter(const std::string &label, int frameSize,
+                        const std::vector<TNodeValueKind> &paramKinds) {
+    if (inCode) throw Ex("x64 code generator received nested function entry");
+    if (frameSize < 0) throw Ex("x64 function frame size cannot be negative");
+
+    for (std::size_t i = 0; i < paramKinds.size(); ++i) {
+        if (paramKinds[i] == TVK_FLOAT32)
+            throw Ex("X64.14 does not yet support floating-point function parameters; use integer or pointer parameters in this stage");
+    }
+
+    inCode = true;
+    functionLabel = label;
+    logicalFrameSize = frameSize;
+    parameterKinds = paramKinds;
+    tempDepth = 0;
+    maxTempDepth = 0;
+    codeFragments.clear();
+}
+
+void Codegen_x64::emit(const std::string &text) {
+    codeFragments.push_back(text);
+}
+
+void Codegen_x64::emitLabel(const std::string &text) {
+    codeFragments.push_back(text + "\n");
+}
+
+std::string Codegen_x64::makeLabel(const char *prefix) {
+    ++labelCounter;
+    return std::string("__x64_") + prefix + "_" + numberText(static_cast<int>(labelCounter));
+}
+
+int Codegen_x64::allocateTemp() {
+    const int slot = tempDepth++;
+    if (tempDepth > maxTempDepth) maxTempDepth = tempDepth;
+    return slot;
+}
+
+void Codegen_x64::releaseTemp() {
+    if (tempDepth <= 0) throw Ex("x64 temporary stack underflow");
+    --tempDepth;
+}
+
+int Codegen_x64::parameterDisplacement(int parameterIndex) const {
+    if (parameterIndex < 0 || parameterIndex >= static_cast<int>(parameterKinds.size()))
+        throw Ex("x64 parameter index is outside the function signature");
+    return logicalFrameSize * 2 + 8 + parameterIndex * 8;
+}
+
+int Codegen_x64::localDisplacement(int logicalOffset) const {
+    if (logicalOffset == 0) return 0;
+    if (logicalOffset < 0) {
+        if ((-logicalOffset) % 4 != 0) throw Ex("x64 local offset is not aligned to a Blitz value slot");
+        const int slot = (-logicalOffset) / 4;
+        if (slot * 4 > logicalFrameSize) throw Ex("x64 local offset exceeds the declared local frame");
+        // X64.14 gives each logical four-byte local an eight-byte home. This
+        // keeps pointer locals from overlapping adjacent scalar locals while
+        // preserving the existing x86 IR offsets.
+        return slot * 8;
+    }
+    if (logicalOffset < 20 || (logicalOffset - 20) % 4 != 0)
+        throw Ex("x64 positive local offset is not a supported parameter slot");
+    return parameterDisplacement((logicalOffset - 20) / 4);
+}
+
+int Codegen_x64::tempDisplacement(int slot) const {
+    if (slot < 0 || slot >= maxTempDepth) throw Ex("invalid x64 temporary slot");
+    return logicalFrameSize * 2 + static_cast<int>(parameterKinds.size()) * 8 + 8 + slot * 8;
+}
+
+std::string Codegen_x64::memoryOperand(int displacement, const char *base) const {
+    return std::string("[") + base + displacementText(-displacement) + "]";
+}
+
+void Codegen_x64::compileAddress(TNode *node) {
+    if (!node) throw Ex("x64 backend received a null address expression");
+    switch (node->op) {
+    case IR_LOCAL: {
+        const int displacement = localDisplacement(node->iconst);
+        emit(std::string("\tlea rax,") + memoryOperand(displacement) + "\n");
+        return;
+    }
+    case IR_GLOBAL:
+        if (node->sconst.empty()) throw Ex("x64 global address has an empty symbol name");
+        emit(std::string("\tlea rax,[rip+") + node->sconst + "]\n");
+        return;
+    case IR_ARG:
+        // IR_ARG is normally consumed while lowering an IR_CALL argument list.
+        // The fallback is useful only for explicit outgoing stack arguments.
+        emit(std::string("\tlea rax,[rsp+32+") + numberText(node->iconst) + "]\n");
+        return;
+    default:
+        compileValue(node);
+        return;
+    }
+}
+
+void Codegen_x64::compileIntegerBinary(TNode *node) {
+    if (!node || !node->l || !node->r) throw Ex("x64 binary expression is missing an operand");
+    if (node->l->valueKind == TVK_FLOAT32 || node->r->valueKind == TVK_FLOAT32)
+        throw Ex("X64.14 integer operation received a floating-point operand");
+
+    const int leftSlot = allocateTemp();
+    if (node->op == IR_ADD && node->valueKind == TVK_ADDRESS &&
+        isPointerKind(node->l->valueKind) && isPointerKind(node->r->valueKind)) {
+        releaseTemp();
+        throw Ex("x64 pointer addition cannot combine two address operands");
+    }
+    if (node->op == IR_ADD && node->valueKind == TVK_ADDRESS &&
+        !isPointerKind(node->l->valueKind) && isPointerKind(node->r->valueKind)) {
+        compileValue(node->l);
+        emit("\tmovsxd rcx,eax\n");
+        emit(std::string("\tmov qword ") + memoryOperand(tempDisplacement(leftSlot)) + ",rcx\n");
+        compileValue(node->r);
+        emit(std::string("\tmov rcx,qword ") + memoryOperand(tempDisplacement(leftSlot)) + "\n");
+        emit("\tadd rax,rcx\n");
+        releaseTemp();
+        return;
+    }
+    if (node->op == IR_ADD && node->valueKind == TVK_ADDRESS &&
+        !isPointerKind(node->l->valueKind)) {
+        releaseTemp();
+        throw Ex("x64 pointer addition requires exactly one address operand");
+    }
+    compileValue(node->l);
+    emit(std::string("\tmov qword ") + memoryOperand(tempDisplacement(leftSlot)) + ",rax\n");
+    compileValue(node->r);
+    if (node->op == IR_ADD && node->valueKind == TVK_ADDRESS) emit("\tmovsxd rcx,eax\n");
+    else emit("\tmov ecx,eax\n");
+    emit(std::string("\tmov rax,qword ") + memoryOperand(tempDisplacement(leftSlot)) + "\n");
+
+    switch (node->op) {
+    case IR_ADD:
+        emit(node->valueKind == TVK_ADDRESS ? "\tadd rax,rcx\n" : "\tadd eax,ecx\n");
+        break;
+    case IR_SUB: emit("\tsub eax,ecx\n"); break;
+    case IR_MUL: emit("\timul eax,ecx\n"); break;
+    case IR_DIV:
+    case IR_MOD:
+        emit("\tcdq\n\tidiv ecx\n");
+        if (node->op == IR_MOD) emit("\tmov eax,edx\n");
+        break;
+    case IR_AND: emit("\tand eax,ecx\n"); break;
+    case IR_OR: emit("\tor eax,ecx\n"); break;
+    case IR_XOR: emit("\txor eax,ecx\n"); break;
+    default:
+        releaseTemp();
+        throw Ex("unsupported x64 integer binary opcode");
+    }
+    releaseTemp();
+}
+
+void Codegen_x64::compileComparison(TNode *node) {
+    if (!node || !node->l || !node->r) throw Ex("x64 comparison is missing an operand");
+    if (node->l->valueKind == TVK_FLOAT32 || node->r->valueKind == TVK_FLOAT32)
+        throw Ex("X64.14 floating-point comparisons are not implemented yet");
+
+    const int leftSlot = allocateTemp();
+    compileValue(node->l);
+    emit(std::string("\tmov qword ") + memoryOperand(tempDisplacement(leftSlot)) + ",rax\n");
+    compileValue(node->r);
+    emit("\tmov ecx,eax\n");
+    emit(std::string("\tmov rax,qword ") + memoryOperand(tempDisplacement(leftSlot)) + "\n");
+    emit("\tcmp eax,ecx\n");
+    releaseTemp();
+
+    const char *condition = conditionSuffix(node->op);
+    if (!condition) throw Ex("unsupported x64 comparison opcode");
+    const std::string trueLabel = makeLabel("cmp_true");
+    const std::string endLabel = makeLabel("cmp_end");
+    emit("\tmov eax,0\n");
+    emit(std::string("\tj") + condition + " " + trueLabel + "\n");
+    emit(std::string("\tjmp ") + endLabel + "\n");
+    emitLabel(trueLabel);
+    emit("\tmov eax,1\n");
+    emitLabel(endLabel);
+}
+
+void Codegen_x64::collectCallArguments(TNode *node,
+                                       std::vector<TNode*> &arguments,
+                                       std::vector<int> &offsets) {
+    if (!node) return;
+    if (node->op == IR_SEQ) {
+        collectCallArguments(node->l, arguments, offsets);
+        collectCallArguments(node->r, arguments, offsets);
+        return;
+    }
+    if (node->op != IR_MOVE || !node->l || !node->r || node->r->op != IR_MEM ||
+        !node->r->l || node->r->l->op != IR_ARG)
+        throw Ex("X64.14 call lowering expected IR_MOVE to IR_MEM(IR_ARG)");
+
+    const int offset = node->r->l->iconst;
+    if (offset < 0 || offset % 4 != 0)
+        throw Ex("x64 call argument offset is invalid");
+    arguments.push_back(node->l);
+    offsets.push_back(offset);
+}
+
+void Codegen_x64::compileCall(TNode *node, bool floatingReturn) {
+    if (!node || !node->l) throw Ex("x64 call is missing its target");
+    if (floatingReturn) throw Ex("X64.14 floating-point function returns are not implemented yet");
+
+    std::vector<TNode*> arguments;
+    std::vector<int> offsets;
+    collectCallArguments(node->r, arguments, offsets);
+    if (arguments.size() != offsets.size()) throw Ex("x64 call argument collection failed");
+
+    std::vector<std::size_t> order(arguments.size());
+    for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::sort(order.begin(), order.end(), [&offsets](std::size_t a, std::size_t b) {
+        return offsets[a] < offsets[b];
+    });
+
+    const int expectedCount = node->iconst / 4;
+    if (node->iconst < 0 || node->iconst % 4 != 0 || expectedCount != static_cast<int>(arguments.size()))
+        throw Ex("x64 call argument count does not match the IR argument frame");
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        if (offsets[order[i]] != static_cast<int>(i * 4))
+            throw Ex("x64 call arguments must occupy contiguous four-byte IR slots");
+        if (arguments[order[i]]->valueKind == TVK_FLOAT32)
+            throw Ex("X64.14 does not yet marshal floating-point call arguments through XMM registers");
+    }
+
+    const int baseSlot = tempDepth;
+    for (std::size_t i = 0; i < arguments.size(); ++i) allocateTemp();
+
+    // Evaluate every argument before setting ABI registers. Nested calls get
+    // their own temporary slots above this reserved argument block.
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        const std::size_t argumentIndex = order[i];
+        compileValue(arguments[argumentIndex]);
+        emit(std::string("\tmov qword ") + memoryOperand(tempDisplacement(baseSlot + static_cast<int>(i))) + ",rax\n");
+    }
+
+    int targetSlot = -1;
+    const bool directTarget = node->l->op == IR_GLOBAL;
+    if (!directTarget) {
+        targetSlot = allocateTemp();
+        compileValue(node->l);
+        emit(std::string("\tmov qword ") + memoryOperand(tempDisplacement(targetSlot)) + ",rax\n");
+    }
+
+    int outgoingBytes = 32 + (arguments.size() > 4 ? static_cast<int>(arguments.size() - 4) * 8 : 0);
+    outgoingBytes = (outgoingBytes + 15) & ~15;
+    emit(std::string("\tsub rsp,") + numberText(outgoingBytes) + "\n");
+
+    for (std::size_t i = 0; i < arguments.size() && i < 4; ++i) {
+        const char *reg = parameterRegister(static_cast<int>(i), true);
+        emit(std::string("\tmov ") + reg + ",qword " + memoryOperand(tempDisplacement(baseSlot + static_cast<int>(i))) + "\n");
+    }
+    for (std::size_t i = 4; i < arguments.size(); ++i) {
+        emit(std::string("\tmov rax,qword ") + memoryOperand(tempDisplacement(baseSlot + static_cast<int>(i))) + "\n");
+        emit(std::string("\tmov qword [rsp+") + numberText(32 + static_cast<int>(i - 4) * 8) + "],rax\n");
+    }
+
+    if (directTarget) {
+        if (node->l->sconst.empty()) throw Ex("x64 direct call has an empty symbol name");
+        emit(std::string("\tcall ") + node->l->sconst + "\n");
+    } else {
+        emit(std::string("\tmov r10,qword ") + memoryOperand(tempDisplacement(targetSlot)) + "\n");
+        emit("\tcall r10\n");
+    }
+    emit(std::string("\tadd rsp,") + numberText(outgoingBytes) + "\n");
+
+    tempDepth = baseSlot;
+}
+
+void Codegen_x64::compileMove(TNode *node) {
+    if (!node || !node->l || !node->r || node->r->op != IR_MEM || !node->r->l)
+        throw Ex("x64 IR_MOVE destination must be IR_MEM(address)");
+    if (node->l->valueKind == TVK_FLOAT32 && node->r->valueKind == TVK_POINTER)
+        throw Ex("x64 move cannot store a floating-point value into a pointer slot");
+
+    const int addressSlot = allocateTemp();
+    compileAddress(node->r->l);
+    emit(std::string("\tmov qword ") + memoryOperand(tempDisplacement(addressSlot)) + ",rax\n");
+    compileValue(node->l);
+    emit(std::string("\tmov r10,qword ") + memoryOperand(tempDisplacement(addressSlot)) + "\n");
+
+    const bool pointerStore = isPointerKind(node->r->valueKind) || isPointerKind(node->l->valueKind);
+    if (pointerStore) emit("\tmov qword [r10],rax\n");
+    else emit("\tmov dword [r10],eax\n");
+    releaseTemp();
+}
+
+void Codegen_x64::compileValue(TNode *node) {
+    if (!node) throw Ex("x64 backend received a null expression");
+
+    switch (node->op) {
+    case IR_CONST:
+        emit(std::string("\tmov eax,") + numberText(node->iconst) + "\n");
+        return;
+    case IR_LOCAL: case IR_GLOBAL: case IR_ARG:
+        compileAddress(node);
+        return;
+    case IR_MEM:
+        if (!node->l) throw Ex("x64 IR_MEM has no address expression");
+        compileAddress(node->l);
+        if (node->valueKind == TVK_POINTER)
+            emit("\tmov rax,qword [rax]\n");
+        else
+            emit("\tmov eax,dword [rax]\n");
+        return;
+    case IR_CALL:
+        compileCall(node, false);
+        return;
+    case IR_MOVE:
+        compileMove(node);
+        return;
+    case IR_SEQ:
+        // IR_SEQ is explicitly a side-effect-only node in the legacy IR.
+        // Execute it once as a statement; its value is intentionally undefined.
+        compileStatement(node);
+        emit("\txor eax,eax\n");
+        return;
+    case IR_ADD: case IR_SUB: case IR_MUL: case IR_DIV: case IR_MOD:
+    case IR_OR: case IR_XOR:
+        compileIntegerBinary(node);
+        return;
+    case IR_AND: case IR_LOR: {
+        if (!node->l || !node->r) throw Ex("x64 logical expression is missing an operand");
+        if (node->l->valueKind == TVK_FLOAT32 || node->r->valueKind == TVK_FLOAT32)
+            throw Ex("X64.14 logical operation received a floating-point operand");
+        const int leftSlot = allocateTemp();
+        const std::string endLabel = makeLabel(node->op == IR_AND ? "and_end" : "lor_end");
+        compileValue(node->l);
+        emit(std::string("\tmov qword ") + memoryOperand(tempDisplacement(leftSlot)) + ",rax\n");
+        emit("\ttest eax,eax\n");
+        emit(std::string("\tj") + (node->op == IR_AND ? "z " : "nz ") + endLabel + "\n");
+        compileValue(node->r);
+        emit("\tmov ecx,eax\n");
+        emit(std::string("\tmov rax,qword ") + memoryOperand(tempDisplacement(leftSlot)) + "\n");
+        emit(node->op == IR_AND ? "\tand eax,ecx\n" : "\tor eax,ecx\n");
+        emitLabel(endLabel);
+        releaseTemp();
+        return;
+    }
+    case IR_SETEQ: case IR_SETNE: case IR_SETLT: case IR_SETGT: case IR_SETLE: case IR_SETGE:
+        compileComparison(node);
+        return;
+    case IR_NEG:
+        compileValue(node->l);
+        emit("\tneg eax\n");
+        return;
+    case IR_POWTWO:
+        compileValue(node->l);
+        emit("\timul eax,eax\n");
+        return;
+    case IR_ABS: {
+        compileValue(node->l);
+        const std::string end = makeLabel("abs_end");
+        emit("\ttest eax,eax\n");
+        emit(std::string("\tjns ") + end + "\n");
+        emit("\tneg eax\n");
+        emitLabel(end);
+        return;
+    }
+    case IR_SGN: {
+        compileValue(node->l);
+        const std::string zero = makeLabel("sgn_zero");
+        const std::string positive = makeLabel("sgn_positive");
+        const std::string end = makeLabel("sgn_end");
+        emit("\ttest eax,eax\n");
+        emit(std::string("\tjz ") + zero + "\n");
+        emit(std::string("\tjns ") + positive + "\n");
+        emit("\tmov eax,-1\n");
+        emit(std::string("\tjmp ") + end + "\n");
+        emitLabel(positive);
+        emit("\tmov eax,1\n");
+        emit(std::string("\tjmp ") + end + "\n");
+        emitLabel(zero);
+        emit("\tmov eax,0\n");
+        emitLabel(end);
+        return;
+    }
+    case IR_SHL: case IR_SHR: case IR_SAR: {
+        if (!node->l || !node->r || node->r->op != IR_CONST)
+            throw Ex("X64.14 variable-count shifts are not implemented yet");
+        compileValue(node->l);
+        const char *instruction = node->op == IR_SHL ? "shl" : (node->op == IR_SHR ? "shr" : "sar");
+        emit(std::string("\t") + instruction + " eax," + numberText(node->r->iconst & 31) + "\n");
+        return;
+    }
+    case IR_FCALL: case IR_FRETURN: case IR_FCAST:
+    case IR_FNEG: case IR_FADD: case IR_FSUB: case IR_FMUL: case IR_FDIV:
+    case IR_FABS: case IR_FSGN: case IR_FPOWTWO:
+    case IR_FSETEQ: case IR_FSETNE: case IR_FSETLT: case IR_FSETGT: case IR_FSETLE: case IR_FSETGE:
+    case IR_CAST:
+        compileUnsupported(node->op);
+        return;
+    default:
+        throw Ex(std::string("X64.14 does not yet support expression opcode ") + numberText(node->op));
+    }
+}
+
+void Codegen_x64::compileStatement(TNode *node) {
+    if (!node) return;
+    switch (node->op) {
+    case IR_SEQ:
+        compileStatement(node->l);
+        compileStatement(node->r);
+        return;
+    case IR_MOVE:
+        compileMove(node);
+        return;
+    case IR_CALL:
+        compileCall(node, false);
+        return;
+    case IR_FCALL:
+        compileCall(node, true);
+        return;
+    case IR_JSR:
+        emit(std::string("\tcall ") + node->sconst + "\n");
+        return;
+    case IR_RET:
+        emit("\tret\n");
+        return;
+    case IR_JUMP:
+        emit(std::string("\tjmp ") + node->sconst + "\n");
+        return;
+    case IR_JUMPT: case IR_JUMPF:
+        compileValue(node->l);
+        emit("\ttest eax,eax\n");
+        emit(std::string("\t") + (node->op == IR_JUMPT ? "jnz " : "jz ") + node->sconst + "\n");
+        return;
+    case IR_JUMPGE: {
+        if (!node->l || !node->r) throw Ex("x64 IR_JUMPGE is missing an operand");
+        const int leftSlot = allocateTemp();
+        compileValue(node->l);
+        emit(std::string("\tmov qword ") + memoryOperand(tempDisplacement(leftSlot)) + ",rax\n");
+        compileValue(node->r);
+        emit("\tmov ecx,eax\n");
+        emit(std::string("\tmov rax,qword ") + memoryOperand(tempDisplacement(leftSlot)) + "\n");
+        emit("\tcmp eax,ecx\n");
+        emit(std::string("\tjge ") + node->sconst + "\n");
+        releaseTemp();
+        return;
+    }
+    case IR_RETURN:
+        compileValue(node->l);
+        emit(std::string("\tjmp ") + node->sconst + "\n");
+        return;
+    case IR_RETURN_VOID:
+        emit(std::string("\tjmp ") + node->sconst + "\n");
+        return;
+    case IR_FRETURN:
+        compileUnsupported(node->op);
+        return;
+    default:
+        compileValue(node);
+        return;
+    }
+}
+
+void Codegen_x64::compileUnsupported(int opcode) const {
+    throw Ex(std::string("X64.14 does not yet implement floating-point or cast opcode ") + numberText(opcode));
+}
+
+void Codegen_x64::code(TNode *stmt) {
+    if (!inCode) throw Ex("x64 code emitted outside a function");
+    try {
+        compileStatement(stmt);
+    } catch (...) {
+        delete stmt;
+        throw;
+    }
+    delete stmt;
+}
+
+void Codegen_x64::leave(TNode *cleanup, int popSize) {
+    if (!inCode) throw Ex("x64 function leave without matching entry");
+    if (popSize < 0 || popSize % 4 != 0) throw Ex("x64 function parameter byte count is invalid");
+    if (!parameterKinds.empty() && popSize / 4 != static_cast<int>(parameterKinds.size()))
+        throw Ex("x64 function parameter metadata does not match the legacy IR frame size");
+    if (parameterKinds.empty() && popSize != 0)
+        throw Ex("x64 function is missing parameter type metadata; rebuild compiler IR with X64.14 changes");
+
+    if (cleanup) {
+        const int returnValueSlot = allocateTemp();
+        emit(std::string("\tmov qword ") + memoryOperand(tempDisplacement(returnValueSlot)) + ",rax\n");
+        compileStatement(cleanup);
+        emit(std::string("\tmov rax,qword ") + memoryOperand(tempDisplacement(returnValueSlot)) + "\n");
+        releaseTemp();
+        delete cleanup;
+        cleanup = 0;
+    }
+
+    const int localBytes = logicalFrameSize * 2;
+    const int parameterBytes = static_cast<int>(parameterKinds.size()) * 8;
+    int frameBytes = localBytes + parameterBytes + maxTempDepth * 8;
+    frameBytes = (frameBytes + 15) & ~15;
+
+    out << "\t.align 16\n";
+    out << functionLabel << "\n";
+    out << "\tpush rbp\n";
+    out << "\tmov rbp,rsp\n";
+    if (frameBytes) out << "\tsub rsp," << frameBytes << "\n";
+
+    // Home positional integer/pointer arguments. Floating-point parameters
+    // are rejected at enter() until the XMM path is implemented.
+    for (std::size_t i = 0; i < parameterKinds.size(); ++i) {
+        const bool pointer = parameterKinds[i] == TVK_POINTER;
+        const int displacement = parameterDisplacement(static_cast<int>(i));
+        if (i < 4) {
+            out << "\tmov " << (pointer ? "qword " : "dword ")
+                << memoryOperand(displacement) << "," << parameterRegister(static_cast<int>(i), pointer) << "\n";
+        } else {
+            const int incomingOffset = 48 + static_cast<int>(i - 4) * 8;
+            if (pointer) {
+                out << "\tmov rax,qword [rbp+" << incomingOffset << "]\n";
+                out << "\tmov qword " << memoryOperand(displacement) << ",rax\n";
+            } else {
+                out << "\tmov eax,dword [rbp+" << incomingOffset << "]\n";
+                out << "\tmov dword " << memoryOperand(displacement) << ",eax\n";
+            }
+        }
+    }
+
+    for (std::size_t i = 0; i < codeFragments.size(); ++i) out << codeFragments[i];
+    out << "\tmov rsp,rbp\n";
+    out << "\tpop rbp\n";
+    out << "\tret\n";
+
+    codeFragments.clear();
+    functionLabel.clear();
+    parameterKinds.clear();
+    logicalFrameSize = 0;
+    tempDepth = 0;
+    maxTempDepth = 0;
+    inCode = false;
+}
+
+void Codegen_x64::label(const std::string &value) {
+    if (inCode) emitLabel(value);
+    else dataFragments.push_back(value + "\n");
+}
+
+void Codegen_x64::i_data(int value, const std::string &labelValue) {
+    if (!labelValue.empty()) dataFragments.push_back(labelValue + "\n");
+    dataFragments.push_back(std::string("\t.dd ") + numberText(value) + "\n");
+}
+
+void Codegen_x64::s_data(const std::string &value, const std::string &labelValue) {
+    if (!labelValue.empty()) dataFragments.push_back(labelValue + "\n");
+    if (value.empty()) {
+        dataFragments.push_back("\t.db 0\n");
+        return;
+    }
+    std::ostringstream bytes;
+    bytes << "\t.db ";
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        if (i) bytes << ",";
+        bytes << static_cast<unsigned int>(static_cast<unsigned char>(value[i]));
+    }
+    bytes << ",0\n";
+    dataFragments.push_back(bytes.str());
+}
+
+void Codegen_x64::p_data(const std::string &value, const std::string &labelValue) {
+    if (!labelValue.empty()) dataFragments.push_back(labelValue + "\n");
+    if (value.empty()) throw Ex("x64 pointer data value is empty");
+    // Numeric values are emitted directly; symbolic values become ABS64
+    // relocations in the x64 assembler and are fixed by the linker/loader.
+    dataFragments.push_back(std::string("\t.dq ") + value + "\n");
+}
+
+void Codegen_x64::align_data(int alignment) {
+    if (alignment <= 0 || alignment > 4096 || (alignment & (alignment - 1)) != 0)
+        throw Ex("x64 data alignment must be a power of two between 1 and 4096");
+    dataFragments.push_back(std::string("\t.align ") + numberText(alignment) + "\n");
+}
+
+void Codegen_x64::flush() {
+    for (std::size_t i = 0; i < dataFragments.size(); ++i) out << dataFragments[i];
+    dataFragments.clear();
+}

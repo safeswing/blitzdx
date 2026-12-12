@@ -54,11 +54,15 @@ TNode *CastNode::translate( Codegen *g ){
 	}
 	if( expr->sem_type==Type::string_type && sem_type==Type::int_type ){
 		//str->int
-		return call( "__bbStrToInt",t );
+		TNode *value=call( "__bbStrToInt",t );
+		value->valueKind=TVK_INT32;
+		return value;
 	}
 	if( expr->sem_type==Type::int_type && sem_type==Type::string_type ){
 		//int->str
-		return call( "__bbStrFromInt",t );
+		TNode *value=call( "__bbStrFromInt",t );
+		value->valueKind=TVK_POINTER;
+		return value;
 	}
 	if( expr->sem_type==Type::string_type && sem_type==Type::float_type ){
 		//str->float
@@ -66,11 +70,15 @@ TNode *CastNode::translate( Codegen *g ){
 	}
 	if( expr->sem_type==Type::float_type && sem_type==Type::string_type ){
 		//float->str
-		return call( "__bbStrFromFloat",t );
+		TNode *value=call( "__bbStrFromFloat",t );
+		value->valueKind=TVK_POINTER;
+		return value;
 	}
 	if( expr->sem_type->structType() && sem_type==Type::string_type ){
 		//obj->str
-		return call( "__bbObjToStr",t );
+		TNode *value=call( "__bbObjToStr",t );
+		value->valueKind=TVK_POINTER;
+		return value;
 	}
 	return t;
 }
@@ -94,10 +102,13 @@ TNode *ExprSeqNode::translate( Codegen *g,bool cfunc ){
 			Type *ty=exprs[k]->sem_type;
 			if( ty->stringType() ){
 				q=call( "__bbStrToCStr",q );
+				q->valueKind=TVK_POINTER;
 			}else if( ty->structType() ){
 				q=d_new TNode( IR_MEM,q );
+				q->valueKind=TVK_POINTER;
 			}else if( ty==Type::void_type ){
 				q=d_new TNode( IR_MEM,add(q,iconst(4)) );
+				q->valueKind=TVK_POINTER;
 			}
 		}
 
@@ -171,6 +182,7 @@ TNode *CallNode::translate( Codegen *g ){
 
 	if( f->userlib ){
 		l=d_new TNode( IR_MEM,l );
+		l->valueKind=TVK_POINTER;
 		usedfuncs.insert( ident );
 	}
 
@@ -179,10 +191,15 @@ TNode *CallNode::translate( Codegen *g ){
 	}else{
 		t=d_new TNode( IR_CALL,l,r,exprs->size()*4 );
 	}
+	if( sem_type==Type::float_type ) t->valueKind=TVK_FLOAT32;
+	else if( sem_type==Type::string_type || sem_type==Type::null_type ||
+		sem_type->structType() || sem_type->vectorType() ) t->valueKind=TVK_POINTER;
+	else t->valueKind=TVK_INT32;
 
 	if( f->returnType->stringType() ){
 		if( f->cfunc ){
 			t=call( "__bbCStrToStr",t );
+			t->valueKind=TVK_POINTER;
 		}
 	}
 	return t;
@@ -235,7 +252,9 @@ NullConstNode::NullConstNode() {
 }
 
 TNode* NullConstNode::translate(Codegen* g) {
-	return d_new TNode(IR_CONST, 0, 0, 0);
+	TNode *value=d_new TNode(IR_CONST, 0, 0, 0);
+	value->valueKind=TVK_POINTER;
+	return value;
 }
 
 int NullConstNode::intValue() {
@@ -261,7 +280,9 @@ FloatConstNode::FloatConstNode( float f ):value(f){
 }
 
 TNode *FloatConstNode::translate( Codegen *g ){
-	return d_new TNode( IR_CONST,0,0,*(int*)&value );
+	TNode *valueNode=d_new TNode( IR_CONST,0,0,*(int*)&value );
+	valueNode->valueKind=TVK_FLOAT32;
+	return valueNode;
 }
 
 int FloatConstNode::intValue(){
@@ -304,7 +325,9 @@ StringConstNode::StringConstNode( const string &s ):value(s){
 TNode *StringConstNode::translate( Codegen *g ){
 	string lab=genLabel();
 	g->s_data( value,lab );
-	return call( "__bbStrConst",global( lab ) );
+	TNode *valueNode=call( "__bbStrConst",global( lab ) );
+	valueNode->valueKind=TVK_POINTER;
+	return valueNode;
 }
 
 int StringConstNode::intValue(){
@@ -544,7 +567,9 @@ TNode *ArithExprNode::translate( Codegen *g ){
 	TNode *l=lhs->translate( g );
 	TNode *r=rhs->translate( g );
 	if( sem_type==Type::string_type ){
-		return call( "__bbStrConcat",l,r );
+		TNode *value=call( "__bbStrConcat",l,r );
+		value->valueKind=TVK_POINTER;
+		return value;
 	}
 	int n=0;
 	if( sem_type==Type::int_type ){
@@ -637,7 +662,9 @@ ExprNode *NewNode::semant( Environ *e ){
 }
 
 TNode *NewNode::translate( Codegen *g ){
-	return call( "__bbObjNew",global( "_t"+ident ) );
+	TNode *value=call( "__bbObjNew",global( "_t"+ident ) );
+	value->valueKind=TVK_POINTER;
+	return value;
 }
 
 ////////////////////
@@ -650,7 +677,9 @@ ExprNode *FirstNode::semant( Environ *e ){
 }
 
 TNode *FirstNode::translate( Codegen *g ){
-	return call( "__bbObjFirst",global( "_t"+ident ) );
+	TNode *value=call( "__bbObjFirst",global( "_t"+ident ) );
+	value->valueKind=TVK_POINTER;
+	return value;
 }
 
 ///////////////////
@@ -663,7 +692,9 @@ ExprNode *LastNode::semant( Environ *e ){
 }
 
 TNode *LastNode::translate( Codegen *g ){
-	return call( "__bbObjLast",global( "_t"+ident ) );
+	TNode *value=call( "__bbObjLast",global( "_t"+ident ) );
+	value->valueKind=TVK_POINTER;
+	return value;
 }
 
 ////////////////////
@@ -680,7 +711,9 @@ ExprNode *AfterNode::semant( Environ *e ){
 TNode *AfterNode::translate( Codegen *g ){
 	TNode *t=expr->translate( g );
 	if( g->debug ) t=jumpf( t,"__bbNullObjEx" );
-	return call( "__bbObjNext",t );
+	TNode *value=call( "__bbObjNext",t );
+	value->valueKind=TVK_POINTER;
+	return value;
 }
 
 ////////////////////
@@ -697,7 +730,9 @@ ExprNode *BeforeNode::semant( Environ *e ){
 TNode *BeforeNode::translate( Codegen *g ){
 	TNode *t=expr->translate( g );
 	if( g->debug ) t=jumpf( t,"__bbNullObjEx" );
-	return call( "__bbObjPrev",t );
+	TNode *value=call( "__bbObjPrev",t );
+	value->valueKind=TVK_POINTER;
+	return value;
 }
 
 /////////////////
@@ -715,6 +750,7 @@ ExprNode *ObjectCastNode::semant( Environ *e ){
 TNode *ObjectCastNode::translate( Codegen *g ){
 	TNode *t=expr->translate( g );
 	t=call( "__bbObjFromHandle",t,global( "_t"+sem_type->structType()->ident ) );
+	t->valueKind=TVK_POINTER;
 	return t;
 }
 
@@ -730,5 +766,7 @@ ExprNode *ObjectHandleNode::semant( Environ *e ){
 
 TNode *ObjectHandleNode::translate( Codegen *g ){
 	TNode *t=expr->translate( g );
-	return call( "__bbObjToHandle",t );
+	TNode *value=call( "__bbObjToHandle",t );
+	value->valueKind=TVK_INT32;
+	return value;
 }

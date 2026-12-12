@@ -2,6 +2,8 @@
 #ifndef LINKER_H
 #define LINKER_H
 
+#include <cstdint>
+
 class Module{
 public:
 	virtual ~Module(){}
@@ -20,6 +22,21 @@ public:
 	virtual bool addReloc( const char *dest_sym,int pc,bool pcrel )=0;
 
 	virtual bool findSymbol( const char *sym,int *pc )=0;
+
+    // Width-aware extensions. Default implementations preserve the legacy Win32 ABI.
+    virtual bool addSymbolAddress( const char *sym,std::uintptr_t address ){
+        return addSymbol( sym,static_cast<int>( static_cast<std::uint32_t>( address ) ) );
+    }
+    virtual bool addReloc64( const char *sym,int offset,std::int64_t addend ){
+        (void)sym; (void)offset; (void)addend; return false;
+    }
+    virtual bool findSymbolAddress( const char *sym,std::uintptr_t *address ){
+        if( !address ) return false;
+        int value=0;
+        if( !findSymbol( sym,&value ) ) return false;
+        *address=static_cast<std::uintptr_t>( static_cast<std::uint32_t>( value ) );
+        return true;
+    }
 };
 
 class Linker{

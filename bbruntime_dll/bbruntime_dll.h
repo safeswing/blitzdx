@@ -5,6 +5,7 @@
 #define BBRUNTIME_DLL_H
 
 #include <windows.h>
+#include <cstdint>
 
 #include "../stdutil/stdutil.h"
 
@@ -14,7 +15,7 @@ class Runtime{
 public:
 	virtual int version();
 	virtual const char *nextSym();
-	virtual int symValue( const char *sym );
+	virtual std::uintptr_t symValue( const char *sym );
 	virtual void startup( HINSTANCE hinst );
 	virtual void shutdown();
 	virtual void asyncStop();
