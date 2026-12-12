@@ -516,6 +516,9 @@ void Assem_x64::assemble() {
 
     Encoder encoder;
     std::string line;
+    bool unwindFunctionOpen = false;
+    int unwindBeginOffset = 0;
+    int unwindFrameBytes = 0;
     while (std::getline(in, line)) {
         try {
             // Strip comments, but leave semicolons inside quoted data strings intact.
@@ -549,7 +552,24 @@ void Assem_x64::assemble() {
             const std::string operandText = trim(line.substr(nameEnd));
 
             if (!name.empty() && name[0] == '.') {
-                if (name == ".align") {
+                if (name == ".x64_unwind_begin") {
+                    std::int64_t frameBytes = 0;
+                    if (unwindFunctionOpen || !parseInteger(operandText, &frameBytes) ||
+                        frameBytes < 0 || frameBytes > INT32_MAX || (frameBytes & 15) != 0)
+                        throw Ex("invalid or nested .x64_unwind_begin directive");
+                    unwindBeginOffset = mod->getPC();
+                    if (unwindBeginOffset < 0) throw Ex("x64 module code size exceeds the linker offset range");
+                    unwindFrameBytes = static_cast<int>(frameBytes);
+                    unwindFunctionOpen = true;
+                } else if (name == ".x64_unwind_end") {
+                    if (!operandText.empty() || !unwindFunctionOpen)
+                        throw Ex(".x64_unwind_end has no matching .x64_unwind_begin");
+                    const int endOffset = mod->getPC();
+                    if (endOffset <= unwindBeginOffset ||
+                        !mod->addFunctionUnwind(unwindBeginOffset, endOffset, unwindFrameBytes))
+                        throw Ex("unable to record x64 function unwind metadata");
+                    unwindFunctionOpen = false;
+                } else if (name == ".align") {
                     std::int64_t alignment = 0;
                     if (!parseInteger(operandText, &alignment) || alignment <= 0 || alignment > 4096 ||
                         (alignment & (alignment - 1)) != 0)
@@ -578,4 +598,5 @@ void Assem_x64::assemble() {
             throw Ex(line + " : " + error.what());
         }
     }
+    if (unwindFunctionOpen) throw Ex("x64 assembler reached EOF inside an unwind-described function");
 }

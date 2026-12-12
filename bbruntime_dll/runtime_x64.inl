@@ -1,6 +1,7 @@
-// X64.15 versioned x64 module loader. Included by bbruntime_dll.cpp under _WIN64.
+// X64.16 x64 module loader with dynamic Windows unwind-table registration.
 
 #include "../linker/module_format.h"
+#include "../linker/x64_unwind.h"
 
 #include <cctype>
 #include <cstdint>
@@ -13,6 +14,8 @@
 namespace {
 
 static void *x64_module_pc = 0;
+static PRUNTIME_FUNCTION x64_function_table = 0;
+static bool x64_function_table_registered = false;
 static std::map<std::string, std::uintptr_t> x64_module_symbols;
 static std::map<std::string, std::uintptr_t> x64_runtime_symbols;
 static Runtime *x64_runtime = 0;
@@ -117,7 +120,7 @@ static void x64LoadAndRelocateModule() {
     HMODULE image = GetModuleHandleA(0);
     HRSRC resource = FindResourceExA(image, RT_RCDATA, MAKEINTRESOURCEA(1111),
         MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US));
-    if (!resource) x64RuntimeFail("The executable does not contain the X64.15 module resource.");
+    if (!resource) x64RuntimeFail("The executable does not contain the X64.16 module resource.");
 
     const DWORD resourceSize = SizeofResource(image, resource);
     if (!resourceSize) x64RuntimeFail("The x64 module resource is empty.");
@@ -133,14 +136,20 @@ static void x64LoadAndRelocateModule() {
         x64RuntimeFail("Unsupported or invalid x64 module resource signature.");
     }
 
-    std::uint32_t version = 0, codeSize = 0, symbolCount = 0, relocationCount = 0;
+    std::uint32_t version = 0, codeSize = 0, symbolCount = 0, relocationCount = 0, functionUnwindCount = 0;
     if (!reader.readU32(&version) || !reader.readU32(&codeSize) ||
         !reader.readU32(&symbolCount) || !reader.readU32(&relocationCount) ||
-        version != blitzdx::linker::kX64ModuleVersion || codeSize == 0 || codeSize > reader.remaining()) {
-        x64RuntimeFail("Unsupported or truncated X64.15 module header.");
+        !reader.readU32(&functionUnwindCount) ||
+        version != blitzdx::linker::kX64ModuleVersion || codeSize == 0 ||
+        functionUnwindCount == 0 || functionUnwindCount > reader.remaining() / 12u ||
+        codeSize > reader.remaining()) {
+        x64RuntimeFail("Unsupported or truncated X64.16 module header.");
     }
 
-    x64_module_pc = VirtualAlloc(0, codeSize, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    std::size_t moduleAllocationSize = 0;
+    if (!blitzdx::linker::x64UnwindAllocationSize(codeSize, functionUnwindCount, &moduleAllocationSize))
+        x64RuntimeFail("The x64 module unwind table exceeds the supported address range.");
+    x64_module_pc = VirtualAlloc(0, moduleAllocationSize, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     if (!x64_module_pc) x64RuntimeFail("Unable to allocate executable memory for the x64 module.");
     if (!reader.readBytes(x64_module_pc, codeSize))
         x64RuntimeFail("The x64 module code section is truncated.");
@@ -183,6 +192,18 @@ static void x64LoadAndRelocateModule() {
         }
         relocations.push_back(relocation);
     }
+    if (functionUnwindCount > reader.remaining() / 12u)
+        x64RuntimeFail("The x64 function-unwind count exceeds the remaining module payload.");
+    std::vector<blitzdx::linker::X64FunctionUnwindRecord> functionUnwinds;
+    functionUnwinds.reserve(functionUnwindCount);
+    for (std::uint32_t i = 0; i < functionUnwindCount; ++i) {
+        blitzdx::linker::X64FunctionUnwindRecord function;
+        if (!reader.readU32(&function.beginOffset) || !reader.readU32(&function.endOffset) ||
+            !reader.readU32(&function.frameBytes)) {
+            x64RuntimeFail("The x64 function-unwind table is truncated.");
+        }
+        functionUnwinds.push_back(function);
+    }
     if (reader.remaining() != 0) x64RuntimeFail("Unexpected trailing data in the x64 module resource.");
 
     for (std::size_t i = 0; i < relocations.size(); ++i) {
@@ -208,7 +229,32 @@ static void x64LoadAndRelocateModule() {
             std::memcpy(reinterpret_cast<void *>(patchAddress), &value, sizeof(value));
         }
     }
+    if (!blitzdx::linker::x64BuildFunctionTable(x64_module_pc, codeSize,
+            functionUnwinds, &x64_function_table) || !x64_function_table) {
+        x64RuntimeFail("Unable to construct the x64 runtime function table.");
+    }
+    if (!RtlAddFunctionTable(x64_function_table, functionUnwindCount,
+            static_cast<DWORD64>(reinterpret_cast<std::uintptr_t>(x64_module_pc)))) {
+        x64_function_table = 0;
+        x64RuntimeFail("Windows refused to register the x64 function-unwind table.");
+    }
+    x64_function_table_registered = true;
     FlushInstructionCache(GetCurrentProcess(), x64_module_pc, codeSize);
+}
+
+static void x64UnloadModule() {
+    if (x64_function_table_registered && x64_function_table) {
+        if (!RtlDeleteFunctionTable(x64_function_table))
+            x64RuntimeFail("Windows could not unregister the x64 function-unwind table.");
+        x64_function_table_registered = false;
+        x64_function_table = 0;
+    }
+    if (x64_module_pc) {
+        VirtualFree(x64_module_pc, 0, MEM_RELEASE);
+        x64_module_pc = 0;
+    }
+    x64_module_symbols.clear();
+    x64_runtime_symbols.clear();
 }
 
 } // namespace
@@ -243,6 +289,7 @@ int __stdcall bbWinMain() {
 
     x64_runtime->execute(reinterpret_cast<void (*)()>(x64_module_pc), parameters.c_str(), 0);
     x64_runtime->shutdown();
+    x64UnloadModule();
     _DllMainCRTStartup(instance, DLL_PROCESS_DETACH, 0);
     ExitProcess(0);
     return 0;

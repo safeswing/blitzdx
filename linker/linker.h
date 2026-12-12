@@ -30,6 +30,11 @@ public:
     virtual bool addReloc64( const char *sym,int offset,std::int64_t addend ){
         (void)sym; (void)offset; (void)addend; return false;
     }
+#ifdef _WIN64
+    virtual bool addFunctionUnwind(int beginOffset, int endOffset, int frameBytes) {
+        (void)beginOffset; (void)endOffset; (void)frameBytes; return false;
+    }
+#endif
     virtual bool findSymbolAddress( const char *sym,std::uintptr_t *address ){
         if( !address ) return false;
         int value=0;

@@ -549,8 +549,11 @@ void Codegen_x64::leave(TNode *cleanup, int popSize) {
     const int parameterBytes = static_cast<int>(parameterKinds.size()) * 8;
     int frameBytes = localBytes + parameterBytes + maxTempDepth * 8;
     frameBytes = (frameBytes + 15) & ~15;
+    if (frameBytes < 0 || (frameBytes & 15) != 0)
+        throw Ex("x64 function stack frame size is invalid");
 
     out << "\t.align 16\n";
+    out << "\t.x64_unwind_begin " << frameBytes << "\n";
     out << functionLabel << "\n";
     out << "\tpush rbp\n";
     out << "\tmov rbp,rsp\n";
@@ -580,6 +583,7 @@ void Codegen_x64::leave(TNode *cleanup, int popSize) {
     out << "\tmov rsp,rbp\n";
     out << "\tpop rbp\n";
     out << "\tret\n";
+    out << "\t.x64_unwind_end\n";
 
     codeFragments.clear();
     functionLabel.clear();

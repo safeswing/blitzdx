@@ -1,7 +1,8 @@
-// X64.15 native x64 module linker. Included by linker.cpp under _WIN64.
+// X64.16 native x64 module linker with dynamically registered unwind metadata.
 // Win32 continues to use the original BBModule implementation in linker.cpp.
 
 #include "module_format.h"
+#include "x64_unwind.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -27,6 +28,8 @@ struct X64RelocationRecord {
     std::string symbol;
     std::int64_t addend;
 };
+
+using blitzdx::linker::X64FunctionUnwindRecord;
 
 static void appendU32(std::vector<std::uint8_t> &out, std::uint32_t value) {
     out.push_back(static_cast<std::uint8_t>(value));
@@ -94,9 +97,11 @@ static bool patchPe32PlusEntryPoint(const char *filename, std::uint32_t entryRva
 
 class BBModule64 : public Module {
 public:
-    BBModule64() : code_(), symbols_(), relocations_(), executable_(0), linked_(false) {}
+    BBModule64() : code_(), symbols_(), relocations_(), functionUnwinds_(),
+        executable_(0), linked_(false), unwindTable_(0), unwindRegistered_(false) {}
 
     virtual ~BBModule64() {
+        if (unwindRegistered_ && unwindTable_ && !RtlDeleteFunctionTable(unwindTable_)) return;
         if (executable_) VirtualFree(executable_, 0, MEM_RELEASE);
     }
 
@@ -104,11 +109,20 @@ public:
         if (linked_) return executable_;
         if (code_.empty()) return 0;
 
-        executable_ = VirtualAlloc(0, code_.size(), MEM_COMMIT | MEM_RESERVE,
+        std::size_t allocationSize = 0;
+        if (!blitzdx::linker::x64UnwindAllocationSize(
+                code_.size(), functionUnwinds_.size(), &allocationSize)) return 0;
+        executable_ = VirtualAlloc(0, allocationSize, MEM_COMMIT | MEM_RESERVE,
                                    PAGE_EXECUTE_READWRITE);
         if (!executable_) return 0;
         std::memcpy(executable_, &code_[0], code_.size());
         linked_ = true;
+        if (!blitzdx::linker::x64BuildFunctionTable(executable_,
+                static_cast<std::uint32_t>(code_.size()), functionUnwinds_, &unwindTable_)) {
+            VirtualFree(executable_, 0, MEM_RELEASE);
+            executable_ = 0; linked_ = false; unwindTable_ = 0;
+            return 0;
+        }
 
         for (std::size_t i = 0; i < relocations_.size(); ++i) {
             const X64RelocationRecord &relocation = relocations_[i];
@@ -161,6 +175,15 @@ public:
                 return 0;
             }
         }
+        if (unwindTable_) {
+            if (!RtlAddFunctionTable(unwindTable_, static_cast<DWORD>(functionUnwinds_.size()),
+                    static_cast<DWORD64>(reinterpret_cast<std::uintptr_t>(executable_)))) {
+                VirtualFree(executable_, 0, MEM_RELEASE);
+                executable_ = 0; linked_ = false; unwindTable_ = 0;
+                return 0;
+            }
+            unwindRegistered_ = true;
+        }
         FlushInstructionCache(GetCurrentProcess(), executable_, code_.size());
         return executable_;
     }
@@ -169,7 +192,9 @@ public:
         if (!exeFile || !*exeFile || !dllFile || !*dllFile) return false;
         if (code_.size() > (std::numeric_limits<std::uint32_t>::max)() ||
             symbols_.size() > (std::numeric_limits<std::uint32_t>::max)() ||
-            relocations_.size() > (std::numeric_limits<std::uint32_t>::max)()) return false;
+            relocations_.size() > (std::numeric_limits<std::uint32_t>::max)() ||
+            functionUnwinds_.empty() ||
+            functionUnwinds_.size() > (std::numeric_limits<std::uint32_t>::max)()) return false;
 
         HMODULE runtimeModule = LoadLibraryA(dllFile);
         if (!runtimeModule) return false;
@@ -200,6 +225,7 @@ public:
         }
         appendU32(payload, localSymbolCount);
         appendU32(payload, static_cast<std::uint32_t>(relocations_.size()));
+        appendU32(payload, static_cast<std::uint32_t>(functionUnwinds_.size()));
         payload.insert(payload.end(), code_.begin(), code_.end());
 
         for (std::map<std::string, X64SymbolRecord>::const_iterator it = symbols_.begin();
@@ -216,6 +242,11 @@ public:
             appendU32(payload, relocation.offset);
             if (!appendString(payload, relocation.symbol)) return false;
             appendU64(payload, static_cast<std::uint64_t>(relocation.addend));
+        }
+        for (std::size_t i = 0; i < functionUnwinds_.size(); ++i) {
+            appendU32(payload, functionUnwinds_[i].beginOffset);
+            appendU32(payload, functionUnwinds_[i].endOffset);
+            appendU32(payload, functionUnwinds_[i].frameBytes);
         }
         if (payload.size() > (std::numeric_limits<DWORD>::max)()) return false;
 
@@ -302,6 +333,19 @@ public:
         return true;
     }
 
+    virtual bool addFunctionUnwind(int beginOffset, int endOffset, int frameBytes) {
+        if (beginOffset < 0 || endOffset <= beginOffset || frameBytes < 0 ||
+            (frameBytes & 15) != 0 || static_cast<std::size_t>(endOffset) > code_.size()) return false;
+        if (!functionUnwinds_.empty() &&
+            static_cast<std::uint32_t>(beginOffset) < functionUnwinds_.back().endOffset) return false;
+        X64FunctionUnwindRecord record;
+        record.beginOffset = static_cast<std::uint32_t>(beginOffset);
+        record.endOffset = static_cast<std::uint32_t>(endOffset);
+        record.frameBytes = static_cast<std::uint32_t>(frameBytes);
+        functionUnwinds_.push_back(record);
+        return true;
+    }
+
     virtual bool findSymbol(const char *symbol, int *value) {
         if (!value) return false;
         std::uintptr_t address = 0;
@@ -328,8 +372,11 @@ private:
     std::vector<std::uint8_t> code_;
     std::map<std::string, X64SymbolRecord> symbols_;
     std::vector<X64RelocationRecord> relocations_;
+    std::vector<X64FunctionUnwindRecord> functionUnwinds_;
     void *executable_;
     bool linked_;
+    PRUNTIME_FUNCTION unwindTable_;
+    bool unwindRegistered_;
 
     bool resolveSymbol(const std::string &name, Module *libs, std::uintptr_t *value) {
         if (findSymbolAddress(name.c_str(), value)) return true;
