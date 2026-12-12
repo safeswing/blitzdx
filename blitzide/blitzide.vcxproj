@@ -246,6 +246,11 @@
       <OutputFile>..\_release\bin\x64\ide.exe</OutputFile>
       <AdditionalDependencies>winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
+    <PostBuildEvent>
+      <Command>if not exist "$(OutDir)cfg" mkdir "$(OutDir)cfg"
+if not exist "$(OutDir)Games" mkdir "$(OutDir)Games"
+copy /Y "$(ProjectDir)ide_toolbar.bmp" "$(OutDir)cfg\ide_toolbar.bmp"</Command>
+    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="about.cpp" />
@@ -292,6 +297,9 @@
     <Image Include="b3dlogo.bmp" />
     <Image Include="bplogo.bmp" />
     <Image Include="IDE (logo, no code) 32.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="ide_toolbar.bmp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />

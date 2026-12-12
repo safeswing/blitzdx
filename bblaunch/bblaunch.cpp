@@ -36,15 +36,12 @@ int _stdcall WinMain( HINSTANCE inst,HINSTANCE prev,char *cmd,int show ){
 	string idePath=appDir+"\\bin\\ide.exe";
 #ifdef _WIN64
 	// The x64 development output places the IDE beside this launcher in
-	// _release\\bin\\x64 and keeps the installation root two levels above.
+	// _release\\bin\\x64. Keep that directory as the x64 installation root
+	// so cfg, help, Games, and userlibs resolve beside the x64 tools.
 	string adjacentIDE=appDir+"\\ide.exe";
 	if( fileExists( adjacentIDE ) ){
 		idePath=adjacentIDE;
-		for( int level=0;level<2;++level ){
-			int slash=installRoot.find_last_of( "\\/" );
-			if( slash==string::npos ) break;
-			installRoot=installRoot.substr( 0,slash );
-		}
+		installRoot=appDir;
 	}
 #endif
 	putenv( ("blitzpath="+installRoot).c_str() );

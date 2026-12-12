@@ -1224,6 +1224,9 @@ void MainFrame::build( bool exec,bool publish ){
 	string src=src_file;
 
 	if( !src.size() ){
+#ifdef _WIN64
+		CreateDirectoryA( (prefs.homeDir+"\\Games").c_str(),0 );
+#endif
 		src = prefs.homeDir + "\\Games\\tmp.bb";
 		int om=ios_base::binary|ios_base::out|ios_base::trunc;
 		ofstream out( src.c_str(),om );

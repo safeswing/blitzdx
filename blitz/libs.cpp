@@ -28,6 +28,10 @@ static string g_moduleLoadError;
 
 string getBlitzBinPath(){
 #ifdef _WIN64
+	string tail=home;
+	int slash=tail.find_last_of( "\\/" );
+	if( slash!=string::npos ) tail=tail.substr( slash+1 );
+	if( _stricmp( tail.c_str(),"x64" )==0 ) return home;
     return home + "/bin/x64";
 #else
     return home + "/bin";

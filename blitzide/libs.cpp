@@ -10,6 +10,10 @@ int linker_ver,runtime_ver;
 
 string blitzCompilerPath(){
 #ifdef _WIN64
+	string directPath=prefs.homeDir+"/blitzcc.exe";
+	DWORD attributes=GetFileAttributesA( directPath.c_str() );
+	if( attributes!=INVALID_FILE_ATTRIBUTES && !(attributes&FILE_ATTRIBUTE_DIRECTORY) )
+		return prefs.homeDir+"/blitzcc";
 	return prefs.homeDir+"/bin/x64/blitzcc";
 #else
 	return prefs.homeDir+"/bin/blitzcc";
