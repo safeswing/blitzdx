@@ -1,3 +1,6 @@
+#ifndef _WIN64
+#error X64.17 code-generator tests must be compiled for Windows x64.
+#endif
 #include <cstdint>
 #include <iostream>
 #include <sstream>
@@ -14,6 +17,8 @@ public:
     std::vector<unsigned char> bytes;
     std::vector<std::string> symbols;
     std::vector<Relocation> relocations;
+    struct FunctionUnwindRecord { int beginOffset; int endOffset; int frameBytes; };
+    std::vector<FunctionUnwindRecord> functionUnwinds;
 
     void *link(Module *) { return 0; }
     bool createExe(const char *, const char *) { return false; }
@@ -41,6 +46,15 @@ public:
         return true;
     }
     bool findSymbol(const char *, int *) { return false; }
+#ifdef _WIN64
+    bool addFunctionUnwind(int beginOffset, int endOffset, int frameBytes) {
+        if (beginOffset < 0 || endOffset <= beginOffset ||
+            frameBytes < 0 || (frameBytes & 15) != 0) return false;
+        FunctionUnwindRecord record = { beginOffset, endOffset, frameBytes };
+        functionUnwinds.push_back(record);
+        return true;
+    }
+#endif
 };
 
 static TNode *localAddress(int offset) {
@@ -70,6 +84,17 @@ static bool assembleOutput(const std::string &text, TestModule *module) {
         return false;
     }
     return !module->bytes.empty();
+}
+
+static std::size_t countOccurrences(const std::string &text, const std::string &needle) {
+    if (needle.empty()) return 0;
+    std::size_t count = 0;
+    std::size_t position = 0;
+    while ((position = text.find(needle, position)) != std::string::npos) {
+        ++count;
+        position += needle.size();
+    }
+    return count;
 }
 
 static bool testIntegerLocalsAndArithmetic() {
@@ -395,6 +420,81 @@ static bool testSequenceValueDoesNotExecuteSideEffectsTwice() {
     return true;
 }
 
+static bool testNestedGosubUsesAlignedContinuationSlots() {
+    std::ostringstream output;
+    Codegen_x64 codegen(output, false);
+    codegen.enter("_x64_nested_gosub_test", 0);
+
+    // Main -> outer GOSUB -> inner GOSUB -> runtime function call.
+    codegen.code(new TNode(IR_JSR, 0, 0, "_x64_gosub_outer"));
+    codegen.code(new TNode(IR_RETURN_VOID, 0, 0, "_x64_gosub_exit"));
+
+    codegen.label("_x64_gosub_outer");
+    codegen.code(new TNode(IR_JSR, 0, 0, "_x64_gosub_inner"));
+    codegen.code(new TNode(IR_RET, 0, 0));
+
+    codegen.label("_x64_gosub_inner");
+    codegen.code(new TNode(IR_CALL,
+        new TNode(IR_GLOBAL, 0, 0, "_external_gosub_call"), 0, 0));
+    codegen.code(new TNode(IR_RET, 0, 0));
+
+    codegen.label("_x64_gosub_exit");
+    codegen.leave(0, 0);
+
+    const std::string assembly = output.str();
+    if (countOccurrences(assembly, "\tsub rsp,16\n") != 2 ||
+        countOccurrences(assembly, "\tmov qword [rsp+8],rax\n") != 2 ||
+        countOccurrences(assembly, "\tmov r11,qword [rsp+8]\n") != 2 ||
+        countOccurrences(assembly, "\tadd rsp,16\n") != 2 ||
+        countOccurrences(assembly, "\tjmp r11\n") != 2 ||
+        assembly.find("\tcall _x64_gosub_outer\n") != std::string::npos ||
+        assembly.find("\tcall _x64_gosub_inner\n") != std::string::npos) {
+        std::cerr << "[FAIL] nested GOSUB did not use two balanced 16-byte continuation slots\n";
+        return false;
+    }
+
+    const std::size_t outerReserve = assembly.find("\tsub rsp,16\n");
+    const std::size_t outerStore = assembly.find("\tmov qword [rsp+8],rax\n", outerReserve);
+    const std::size_t outerJump = assembly.find("\tjmp _x64_gosub_outer\n", outerStore);
+    const std::size_t innerReserve = assembly.find("\tsub rsp,16\n", outerJump);
+    const std::size_t innerStore = assembly.find("\tmov qword [rsp+8],rax\n", innerReserve);
+    const std::size_t innerJump = assembly.find("\tjmp _x64_gosub_inner\n", innerStore);
+    const std::size_t callReserve = assembly.find("\tsub rsp,32\n", innerJump);
+    const std::size_t externalCall = assembly.find("\tcall _external_gosub_call\n", callReserve);
+    const std::size_t callRelease = assembly.find("\tadd rsp,32\n", externalCall);
+    const std::size_t innerRestore = assembly.find("\tmov r11,qword [rsp+8]\n", callRelease);
+    const std::size_t innerStackRestore = assembly.find("\tadd rsp,16\n", innerRestore);
+    const std::size_t innerReturnJump = assembly.find("\tjmp r11\n", innerStackRestore);
+    if (outerReserve == std::string::npos || outerStore == std::string::npos ||
+        outerJump == std::string::npos || innerReserve == std::string::npos ||
+        innerStore == std::string::npos || innerJump == std::string::npos ||
+        callReserve == std::string::npos || externalCall == std::string::npos ||
+        callRelease == std::string::npos || innerRestore == std::string::npos ||
+        innerStackRestore == std::string::npos || innerReturnJump == std::string::npos ||
+        !(outerReserve < outerStore && outerStore < outerJump &&
+          outerJump < innerReserve && innerReserve < innerStore &&
+          innerStore < innerJump && innerJump < callReserve &&
+          callReserve < externalCall && externalCall < callRelease &&
+          callRelease < innerRestore && innerRestore < innerStackRestore &&
+          innerStackRestore < innerReturnJump)) {
+        std::cerr << "[FAIL] GOSUB stack reservations or runtime-call shadow space are out of order\n";
+        return false;
+    }
+
+    TestModule module;
+    if (!assembleOutput(assembly, &module)) return false;
+    if (module.functionUnwinds.size() != 1 ||
+        module.functionUnwinds[0].beginOffset < 0 ||
+        module.functionUnwinds[0].endOffset <= module.functionUnwinds[0].beginOffset ||
+        (module.functionUnwinds[0].frameBytes & 15) != 0) {
+        std::cerr << "[FAIL] generated function did not register valid x64 unwind metadata\n";
+        return false;
+    }
+
+    std::cout << "[PASS] nested GOSUB keeps call-site alignment and registers unwind metadata\n";
+    return true;
+}
+
 static bool testVoidFunctionReturnJumpsToEpilogue() {
     std::ostringstream output;
     Codegen_x64 codegen(output, false);
@@ -430,7 +530,8 @@ int main() {
     const bool l = testAbsoluteSymbolPointerDataUsesAbs64Relocation();
     const bool m = testFloatParametersAreRejected();
     const bool n = testDebugCompilationIsRejected();
-    if (!(a && b && c && d && e && f && g && h && i && j && k && l && m && n)) return 1;
-    std::cout << "All X64.15 code generator tests passed.\n";
+    const bool o = testNestedGosubUsesAlignedContinuationSlots();
+    if (!(a && b && c && d && e && f && g && h && i && j && k && l && m && n && o)) return 1;
+    std::cout << "All X64.17 code generator regression tests passed.\n";
     return 0;
 }
