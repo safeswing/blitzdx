@@ -9,6 +9,7 @@
 #include "BlitzIDEOptions.h"
 #include "SaveBB_BAK.h"
 
+#include <afxcmn.h>
 #include <mmsystem.h>
 
 #include <fstream>
@@ -107,7 +108,7 @@ enum{
 	TAB_INVALID,TAB_EDITOR,TAB_HTMLHELP,TAB_DEBUGLOG
 };
 
-static HBITMAP gxIdeToolbarBitmap=0;
+static CImageList gxIdeToolbarImages;
 static SIZE gxIdeToolbarImageSize={0,0};
 static SIZE gxIdeToolbarButtonSize={0,0};
 
@@ -360,21 +361,27 @@ int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 		ID_HOME,ID_BACK,ID_FORWARD };
 	static int toolcnt=sizeof(toolbuts)/sizeof(UINT);
 
-	if( !gxIdeToolbarBitmap ){
+	if( gxIdeToolbarImages.GetSafeHandle()==0 ){
 		BITMAP bm;
 		string t=prefs.homeDir+"/cfg/ide_toolbar.bmp";
-		gxIdeToolbarBitmap=(HBITMAP)LoadImage( 0,t.c_str(),IMAGE_BITMAP,0,0,LR_LOADFROMFILE|LR_LOADMAP3DCOLORS );
-		if( !gxIdeToolbarBitmap ){
+		CBitmap toolbarBitmap;
+		toolbarBitmap.Attach((HBITMAP)LoadImage( 0,t.c_str(),IMAGE_BITMAP,0,0,LR_LOADFROMFILE ));
+		if( !toolbarBitmap.GetSafeHandle() ){
 			// The toolbar strip is optional. Continue with labeled text buttons
 			// when a package does not include cfg/ide_toolbar.bmp.
 			prefs.navigatorUseIcons=false;
 		}else{
-			GetObject( gxIdeToolbarBitmap,sizeof(bm),&bm );
+			GetObject( toolbarBitmap.GetSafeHandle(),sizeof(bm),&bm );
 			int n=0;
 			for( int k=0;k<toolcnt;++k ) if( toolbuts[k]!=ID_SEPARATOR ) ++n;
 			gxIdeToolbarImageSize.cx=bm.bmWidth/n;gxIdeToolbarImageSize.cy=bm.bmHeight;
 			gxIdeToolbarButtonSize.cx=gxIdeToolbarImageSize.cx+7;
 			gxIdeToolbarButtonSize.cy=gxIdeToolbarImageSize.cy+6;
+			if( !gxIdeToolbarImages.Create(gxIdeToolbarImageSize.cx,gxIdeToolbarImageSize.cy,ILC_COLOR24|ILC_MASK,n,0) ||
+				gxIdeToolbarImages.Add(&toolbarBitmap,RGB(255,0,255))<0 ){
+				gxIdeToolbarImages.DeleteImageList();
+				prefs.navigatorUseIcons=false;
+			}
 		}
 	}
 	toolBar.CreateEx( this,TBSTYLE_FLAT,WS_CHILD|WS_VISIBLE|CBRS_TOP|CBRS_TOOLTIPS );
@@ -769,7 +776,7 @@ void MainFrame::applyNavigatorToolbarStyle(){
 	CToolBarCtrl &control=toolBar.GetToolBarCtrl();
 	if(prefs.navigatorUseIcons){
 		control.ModifyStyle(TBSTYLE_LIST,0);
-		if(gxIdeToolbarBitmap) toolBar.SetBitmap(gxIdeToolbarBitmap);
+		if(gxIdeToolbarImages.GetSafeHandle()) control.SetImageList(&gxIdeToolbarImages);
 		toolBar.SetSizes(gxIdeToolbarButtonSize,gxIdeToolbarImageSize);
 	}else{
 		control.ModifyStyle(0,TBSTYLE_LIST);

@@ -205,8 +205,8 @@ BEGIN
     CONTROL         "Enable GPU/CPU Profiling",IDC_ENABLE_GPU_CPU_PROFILING,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,166,280,14
     LTEXT           "Displays GPU and CPU timing reports in the debugger log.",IDC_STATIC,31,184,265,10
 
-    LTEXT           "Navigator",IDC_STATIC,12,207,280,10
-    CONTROL         "Use Icons instead of text buttons. (navigator)",IDC_NAVIGATOR_USE_ICONS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,225,280,14
+    LTEXT           "Toolbar",IDC_STATIC,12,207,280,10
+    CONTROL         "Use Icons instead of text buttons. (Toolbar)",IDC_NAVIGATOR_USE_ICONS,"Button",BS_AUTOCHECKBOX | WS_TABSTOP,16,225,280,14
 
     LTEXT           "Current Architecture",IDC_STATIC,12,247,260,10
     LTEXT           "x86 (32-bit)",IDC_CURRENT_ARCHITECTURE_VALUE,16,261,180,12
