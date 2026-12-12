@@ -469,11 +469,22 @@ void Codegen_x64::compileStatement(TNode *node) {
     case IR_FCALL:
         compileCall(node, true);
         return;
-    case IR_JSR:
-        emit(std::string("\tcall ") + node->sconst + "\n");
+    case IR_JSR: {
+        // Blitz JSR/GOSUB labels are internal code regions, not ABI functions.
+        // Keep RSP 16-byte aligned while recording the continuation in a
+        // 16-byte stack slot. The target returns through the matching IR_RET.
+        const std::string returnLabel = makeLabel("jsr_return");
+        emit("\tsub rsp,16\n");
+        emit(std::string("\tlea rax,[rip+") + returnLabel + "]\n");
+        emit("\tmov qword [rsp+8],rax\n");
+        emit(std::string("\tjmp ") + node->sconst + "\n");
+        emitLabel(returnLabel);
         return;
+    }
     case IR_RET:
-        emit("\tret\n");
+        emit("\tmov r11,qword [rsp+8]\n");
+        emit("\tadd rsp,16\n");
+        emit("\tjmp r11\n");
         return;
     case IR_JUMP:
         emit(std::string("\tjmp ") + node->sconst + "\n");

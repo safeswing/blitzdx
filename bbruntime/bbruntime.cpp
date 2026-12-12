@@ -5,9 +5,9 @@
 std::string* ErrorMessagePool::memoryAccessViolation = 0;
 int ErrorMessagePool::size = 0;
 
-//RTEX( 0 );
+//RTEX( 0 )______return;
 void  bbEnd(){
-	return;
+	RTEX(0);
 }
 void  bbStop(){
 	gx_runtime->debugStop();
