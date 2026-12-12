@@ -66,12 +66,12 @@ DWORD Editor::streamIn( LPBYTE buff,LONG cnt,LONG *done ){
 	return 0;
 }
 
-DWORD CALLBACK Editor::streamIn( DWORD cookie,LPBYTE buff,LONG cnt,LONG *done ){
+DWORD CALLBACK Editor::streamIn( DWORD_PTR cookie,LPBYTE buff,LONG cnt,LONG *done ){
 	Editor *e=(Editor*)cookie;
 	return e->streamIn( buff,cnt,done );
 }
 
-DWORD CALLBACK Editor::streamOut( DWORD cookie,LPBYTE buff,LONG cnt,LONG *done ){
+DWORD CALLBACK Editor::streamOut( DWORD_PTR cookie,LPBYTE buff,LONG cnt,LONG *done ){
 	ostream *out=(ostream*)cookie;
 	out->write( (char*)buff,cnt );
 	*done=cnt;return 0;
@@ -256,9 +256,9 @@ bool Editor::setText( istream &in ){
 	findPositionValid=false;
 	fmtBusy=true;
 	EDITSTREAM es;
-	es.dwCookie=(DWORD)this;
+	es.dwCookie=(DWORD_PTR)this;
 	es.dwError=0;
-	es.pfnCallback=streamIn;
+	es.pfnCallback=static_cast<EDITSTREAMCALLBACK>(&Editor::streamIn);
 	is_line="{\\rtf1{\\colortbl;"+rtfbgr(prefs.rgb_string)+rtfbgr(prefs.rgb_ident)+
 	rtfbgr(prefs.rgb_keyword)+rtfbgr(prefs.rgb_comment)+rtfbgr(prefs.rgb_digit)+
 	rtfbgr(prefs.rgb_default)+"}";
@@ -293,9 +293,9 @@ string Editor::getName()const{
 bool Editor::getText( ostream &out ){
 	fixFmt(true);
 	EDITSTREAM es;
-	es.dwCookie=(DWORD)&out;
+	es.dwCookie=(DWORD_PTR)&out;
 	es.dwError=0;
-	es.pfnCallback=streamOut;
+	es.pfnCallback=static_cast<EDITSTREAMCALLBACK>(&Editor::streamOut);
 	editCtrl.StreamOut( SF_TEXT,es );
 	return es.dwError==0;
 }

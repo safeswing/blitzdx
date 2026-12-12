@@ -8,6 +8,14 @@ static map<string,string> keyhelps;
 
 int linker_ver,runtime_ver;
 
+string blitzCompilerPath(){
+#ifdef _WIN64
+	return prefs.homeDir+"/bin/x64/blitzcc";
+#else
+	return prefs.homeDir+"/bin/blitzcc";
+#endif
+}
+
 static string execProc( const string &proc ){
 	HANDLE rd,wr;
 
@@ -55,18 +63,19 @@ int version( string vers,string t ){
 
 void initLibs(){
 
-	string valid=execProc( prefs.homeDir+"/bin/blitzcc -q" );
+	string compiler=blitzCompilerPath();
+	string valid=execProc( compiler+" -q" );
 	if( valid.size() ){
 		AfxMessageBox( ("Compiler environment error: "+valid).c_str() );
 		ExitProcess(0);
 	}
 
-	string vers=tolower( execProc( prefs.homeDir+"/bin/blitzcc -v" ) );
+	string vers=tolower( execProc( compiler+" -v" ) );
 	linker_ver=version( vers,"linker" );
 	runtime_ver=version( vers,"runtime" );
 
 	//generate keywords!
-	string kws=execProc( prefs.homeDir+"/bin/blitzcc +k" );
+	string kws=execProc( compiler+" +k" );
 
 	if( !kws.size() ){
 		AfxMessageBox( "Error generating keywords" );

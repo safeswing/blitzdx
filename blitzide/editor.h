@@ -121,8 +121,8 @@ private:
 
 	DWORD streamIn( LPBYTE buff,LONG cnt,LONG *done );
 
-	static DWORD CALLBACK streamIn( DWORD cookie,LPBYTE buff,LONG cnt,LONG *done );
-	static DWORD CALLBACK streamOut( DWORD cookie,LPBYTE buff,LONG cnt,LONG *done );
+	static DWORD CALLBACK streamIn( DWORD_PTR cookie,LPBYTE buff,LONG cnt,LONG *done );
+	static DWORD CALLBACK streamOut( DWORD_PTR cookie,LPBYTE buff,LONG cnt,LONG *done );
 };
 
 #endif

@@ -365,15 +365,17 @@ int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 		string t=prefs.homeDir+"/cfg/ide_toolbar.bmp";
 		gxIdeToolbarBitmap=(HBITMAP)LoadImage( 0,t.c_str(),IMAGE_BITMAP,0,0,LR_LOADFROMFILE|LR_LOADMAP3DCOLORS );
 		if( !gxIdeToolbarBitmap ){
-			AfxMessageBox( "toolbar bitmap failed to load!" );
-			ExitProcess(0);
+			// The toolbar strip is optional. Continue with labeled text buttons
+			// when a package does not include cfg/ide_toolbar.bmp.
+			prefs.navigatorUseIcons=false;
+		}else{
+			GetObject( gxIdeToolbarBitmap,sizeof(bm),&bm );
+			int n=0;
+			for( int k=0;k<toolcnt;++k ) if( toolbuts[k]!=ID_SEPARATOR ) ++n;
+			gxIdeToolbarImageSize.cx=bm.bmWidth/n;gxIdeToolbarImageSize.cy=bm.bmHeight;
+			gxIdeToolbarButtonSize.cx=gxIdeToolbarImageSize.cx+7;
+			gxIdeToolbarButtonSize.cy=gxIdeToolbarImageSize.cy+6;
 		}
-		GetObject( gxIdeToolbarBitmap,sizeof(bm),&bm );
-		int n=0;
-		for( int k=0;k<toolcnt;++k ) if( toolbuts[k]!=ID_SEPARATOR ) ++n;
-		gxIdeToolbarImageSize.cx=bm.bmWidth/n;gxIdeToolbarImageSize.cy=bm.bmHeight;
-		gxIdeToolbarButtonSize.cx=gxIdeToolbarImageSize.cx+7;
-		gxIdeToolbarButtonSize.cy=gxIdeToolbarImageSize.cy+6;
 	}
 	toolBar.CreateEx( this,TBSTYLE_FLAT,WS_CHILD|WS_VISIBLE|CBRS_TOP|CBRS_TOOLTIPS );
 	toolBar.SetButtons( toolbuts,toolcnt );
@@ -1237,7 +1239,7 @@ void MainFrame::build( bool exec,bool publish ){
 		prefs.prg_lastbuild=e->getName();
 	}
 
-	compile( prefs.homeDir+"/bin/blitzcc -q "+opts+" \""+src+"\" "+prefs.cmd_line );
+	compile( blitzCompilerPath()+" -q "+opts+" \""+src+"\" "+prefs.cmd_line );
 
 	if( !src_file.size() ) e->setName( "" );
 }
