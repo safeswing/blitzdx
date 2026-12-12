@@ -341,7 +341,7 @@ static void gxShowScheduledEasterEggs(CWnd *parent){
         gxShowSeasonalNotice(parent,"Happy Halloween Everyone!","Happy Halloween to everyone!","Yes!",true,"HalloweenSuppressedYear",year);
     }
     if(month==12 && day==27){
-        gxShowSeasonalNotice(parent,"Mark's Birthday","Happy birthday to Mark Silby","Okay!",false,0,year);
+        gxShowSeasonalNotice(parent,"Mark Sibly's Birthday","Happy birthday to Mark Sibly","Okay!",false,0,year);
     }
     // November has only 30 days. The requested November 31 11:00-11:59
     // event is intentionally not assigned a replacement date.
