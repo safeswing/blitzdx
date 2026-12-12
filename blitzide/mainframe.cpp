@@ -264,7 +264,7 @@ public:
             return;
         }
         gxWriteDword("FailedAttempts",failures);
-        AfxMessageBox("Incorrect password.",MB_ICONERROR|MB_OK);
+        AfxMessageBox("Incorrect password YOU ####### ######.",MB_ICONERROR|MB_OK);
         SetDlgItemText(IDC_DEV_PASSWORD,"");
         if(GetDlgItem(IDC_DEV_PASSWORD)) GetDlgItem(IDC_DEV_PASSWORD)->SetFocus();
     }
