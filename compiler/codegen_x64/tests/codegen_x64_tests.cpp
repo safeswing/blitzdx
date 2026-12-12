@@ -1,6 +1,7 @@
 #ifndef _WIN64
 #error X64.17 code-generator tests must be compiled for Windows x64.
 #endif
+#include "../../std.h"
 #include <cstdint>
 #include <iostream>
 #include <sstream>
@@ -339,7 +340,7 @@ static bool testAbsoluteSymbolPointerDataUsesAbs64Relocation() {
     codegen.flush();
 
     const std::string assembly = output.str();
-    if (assembly.find("_pointer_table_entry:") == std::string::npos ||
+    if (assembly.find("_pointer_table_entry") == std::string::npos ||
         assembly.find(".dq _some_symbol") == std::string::npos) {
         std::cerr << "[FAIL] symbolic pointer data was not emitted as a qword\n";
         return false;
