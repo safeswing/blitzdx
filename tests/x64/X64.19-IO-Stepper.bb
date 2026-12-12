@@ -29,6 +29,16 @@ If X64_19_Stream <> 0 Then
     Text 24,20,"BlitzDX X64.19 - File Stream Stepper"
     Color 80,220,140
     Text 24,76,"CHECKPOINT 02: WriteLine returned"
+    Text 24,108,"Next operation: FilePos"
+    Flip
+
+    X64_19_Position = FilePos(X64_19_Stream)
+
+    Cls
+    Color 255,255,255
+    Text 24,20,"BlitzDX X64.19 - File Stream Stepper"
+    Color 80,220,140
+    Text 24,76,"CHECKPOINT 02B: FilePos returned"
     Text 24,108,"Next operation: CloseFile"
     Flip
 

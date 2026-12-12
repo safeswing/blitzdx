@@ -11,6 +11,8 @@ struct VarNode : public Node{
 	TNode *load( Codegen *g );
 	virtual TNode *store( Codegen *g,TNode *n );
 	virtual bool isObjParam();
+	virtual bool isNativePointer() const;
+	virtual void markNativePointer();
 
 	//addr of var
 	virtual void semant( Environ *e )=0;
@@ -26,6 +28,8 @@ struct DeclVarNode : public VarNode{
 	TNode *translate( Codegen *g );
 	virtual TNode *store( Codegen *g,TNode *n );
 	bool isObjParam();
+	virtual bool isNativePointer() const;
+	virtual void markNativePointer();
 };
 
 struct IdentVarNode : public DeclVarNode{

@@ -20,7 +20,7 @@ TNode *VarNode::load( Codegen *g ){
 		return value;
 	}
 	TNode *value=mem( t );
-	value->valueKind=valueKindForType(sem_type);
+	value->valueKind=isNativePointer() ? TVK_POINTER : valueKindForType(sem_type);
 	return value;
 }
 
@@ -29,12 +29,19 @@ TNode *VarNode::store( Codegen *g,TNode *n ){
 	if( sem_type->structType() ) return call( "__bbObjStore",t,n );
 	if( sem_type==Type::string_type ) return call( "__bbStrStore",t,n );
 	TNode *dest=mem( t );
-	dest->valueKind=valueKindForType(sem_type);
+	dest->valueKind=isNativePointer() ? TVK_POINTER : valueKindForType(sem_type);
 	return move( n,dest );
 }
 
 bool VarNode::isObjParam(){
 	return false;
+}
+
+bool VarNode::isNativePointer() const {
+	return false;
+}
+
+void VarNode::markNativePointer(){
 }
 
 //////////////////
@@ -60,6 +67,14 @@ TNode *DeclVarNode::store( Codegen *g,TNode *n ){
 
 bool DeclVarNode::isObjParam(){
 	return sem_type->structType() && sem_decl->kind==DECL_PARAM;
+}
+
+bool DeclVarNode::isNativePointer() const {
+	return sem_decl && sem_decl->nativePointer;
+}
+
+void DeclVarNode::markNativePointer(){
+	if( sem_decl ) sem_decl->nativePointer=true;
 }
 
 ///////////////

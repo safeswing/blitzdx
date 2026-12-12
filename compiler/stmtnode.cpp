@@ -150,6 +150,7 @@ void AssNode::semant( Environ *e ){
 	if( var->sem_type->vectorType() ) ex( "Blitz arrays can not be assigned to" );
 	expr=expr->semant( e );
 	expr=expr->castTo( var->sem_type,e );
+	if( expr->isNativePointer() ) var->markNativePointer();
 }
 
 void AssNode::translate( Codegen *g ){

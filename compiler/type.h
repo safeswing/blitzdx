@@ -37,7 +37,9 @@ struct FuncType : public Type{
 	Type *returnType;
 	DeclSeq *params;
 	bool userlib,cfunc;
-	FuncType( Type *t,DeclSeq *p,bool ulib,bool cfn ):returnType(t),params(p),userlib(ulib),cfunc(cfn){}
+	bool nativePointerReturn;
+	FuncType( Type *t,DeclSeq *p,bool ulib,bool cfn,bool pointerReturn=false )
+		:returnType(t),params(p),userlib(ulib),cfunc(cfn),nativePointerReturn(pointerReturn){}
 	~FuncType(){ delete params; }
 	FuncType *funcType(){ return this; }
 	string name() { return returnType->name() + " function"; }

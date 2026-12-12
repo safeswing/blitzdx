@@ -17,6 +17,8 @@ struct ExprNode : public Node{
 	virtual ExprNode *semant( Environ *e )=0;
 	virtual TNode *translate( Codegen *g )=0;
 	virtual ConstNode *constNode(){ return 0; }
+	virtual bool isNativePointer() const { return false; }
+	virtual void markNativePointer() {}
 };
 
 struct ExprSeqNode : public Node{
@@ -25,7 +27,7 @@ struct ExprSeqNode : public Node{
 	void push_back( ExprNode *e ){ exprs.push_back( e ); }
 	int  size(){ return exprs.size(); }
 	void semant( Environ *e );
-	TNode *translate( Codegen *g,bool userlib );
+	TNode *translate( Codegen *g,bool userlib,DeclSeq *params=0 );
 	void castTo( DeclSeq *ds,Environ *e,bool userlib );
 	void castTo( Type *t,Environ *e );
 };
@@ -39,6 +41,8 @@ struct CastNode : public ExprNode{
 	~CastNode(){ delete expr; }
 	ExprNode *semant( Environ *e );
 	TNode *translate( Codegen *g );
+	virtual bool isNativePointer() const { return expr && expr->isNativePointer(); }
+	virtual void markNativePointer() { if( expr ) expr->markNativePointer(); }
 };
 
 struct CallNode : public ExprNode{
@@ -49,6 +53,7 @@ struct CallNode : public ExprNode{
 	~CallNode(){ delete exprs; }
 	ExprNode *semant( Environ *e );
 	TNode *translate( Codegen *g );
+	virtual bool isNativePointer() const;
 };
 
 struct VarExprNode : public ExprNode{
@@ -57,6 +62,8 @@ struct VarExprNode : public ExprNode{
 	~VarExprNode(){ delete var; }
 	ExprNode *semant( Environ *e );
 	TNode *translate( Codegen *g );
+	virtual bool isNativePointer() const { return var && var->isNativePointer(); }
+	virtual void markNativePointer() { if( var ) var->markNativePointer(); }
 };
 
 struct ConstNode : public ExprNode{

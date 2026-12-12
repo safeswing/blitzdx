@@ -196,9 +196,9 @@ void bbruntime_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "$GetEnv$env_var",bbGetEnv );
 	rtSym( "SetEnv$env_var$value",bbSetEnv );
 
-	rtSym( "%CreateTimer%hertz",bbCreateTimer );
-	rtSym( "%WaitTimer%timer",bbWaitTimer );
-	rtSym( "FreeTimer%timer",bbFreeTimer );
+	rtSym( "^CreateTimer%hertz",bbCreateTimer );
+	rtSym( "%WaitTimer^timer",bbWaitTimer );
+	rtSym( "FreeTimer^timer",bbFreeTimer );
 	rtSym("$GetClipboardContents", bbGetClipboardContents);
 	rtSym("SetClipboardContents$contents", bbSetClipboardContents);
 	rtSym( "DebugLog$text",bbDebugLog );

@@ -92,7 +92,7 @@ void ExprSeqNode::semant( Environ *e ){
 	}
 }
 
-TNode *ExprSeqNode::translate( Codegen *g,bool cfunc ){
+TNode *ExprSeqNode::translate( Codegen *g,bool cfunc,DeclSeq *params ){
 	TNode *t=0,*l=0;
 	for( int k=0;k<exprs.size();++k ){
 
@@ -111,6 +111,10 @@ TNode *ExprSeqNode::translate( Codegen *g,bool cfunc ){
 				q->valueKind=TVK_POINTER;
 			}
 		}
+
+		// Opaque runtime handles use the native pointer width even though
+		// their Blitz source-level type remains an integer.
+		if( params && k<params->size() && params->decls[k]->nativePointer ) q->valueKind=TVK_POINTER;
 
 		TNode *p;
 		p=d_new TNode( IR_ARG,0,0,k*4 );
@@ -148,6 +152,7 @@ void ExprSeqNode::castTo( DeclSeq *decls,Environ *e,bool cfunc ){
 			if( k<exprs.size() ) exprs[k]=expr;
 			else exprs.push_back( expr );
 		}
+		if( d->nativePointer && k<exprs.size() && exprs[k] ) exprs[k]->markNativePointer();
 	}
 }
 
@@ -160,6 +165,11 @@ void ExprSeqNode::castTo( Type *t,Environ *e ){
 ///////////////////
 // Function call //
 ///////////////////
+bool CallNode::isNativePointer() const {
+	return sem_decl && sem_decl->type && sem_decl->type->funcType() &&
+		sem_decl->type->funcType()->nativePointerReturn;
+}
+
 ExprNode *CallNode::semant( Environ *e ){
 	Type *t=e->findType( tag );
 	sem_decl=e->findFunc( ident );
@@ -178,7 +188,7 @@ TNode *CallNode::translate( Codegen *g ){
 
 	TNode *t;
 	TNode *l=global( "_f"+ident );
-	TNode *r=exprs->translate( g,f->cfunc );
+	TNode *r=exprs->translate( g,f->cfunc,f->params );
 
 	if( f->userlib ){
 		l=d_new TNode( IR_MEM,l );
@@ -191,7 +201,8 @@ TNode *CallNode::translate( Codegen *g ){
 	}else{
 		t=d_new TNode( IR_CALL,l,r,exprs->size()*4 );
 	}
-	if( sem_type==Type::float_type ) t->valueKind=TVK_FLOAT32;
+	if( f->nativePointerReturn ) t->valueKind=TVK_POINTER;
+	else if( sem_type==Type::float_type ) t->valueKind=TVK_FLOAT32;
 	else if( sem_type==Type::string_type || sem_type==Type::null_type ||
 		sem_type->structType() || sem_type->vectorType() ) t->valueKind=TVK_POINTER;
 	else t->valueKind=TVK_INT32;

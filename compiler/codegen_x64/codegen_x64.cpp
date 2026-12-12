@@ -215,13 +215,17 @@ void Codegen_x64::compileComparison(TNode *node) {
     if (node->l->valueKind == TVK_FLOAT32 || node->r->valueKind == TVK_FLOAT32)
         throw Ex("X64.14 floating-point comparisons are not implemented yet");
 
+    const bool pointerComparison =
+        isPointerKind(node->l->valueKind) || isPointerKind(node->r->valueKind);
+
     const int leftSlot = allocateTemp();
     compileValue(node->l);
     emit(std::string("\tmov qword ") + memoryOperand(tempDisplacement(leftSlot)) + ",rax\n");
     compileValue(node->r);
-    emit("\tmov ecx,eax\n");
+    if (pointerComparison) emit("\tmov rcx,rax\n");
+    else emit("\tmov ecx,eax\n");
     emit(std::string("\tmov rax,qword ") + memoryOperand(tempDisplacement(leftSlot)) + "\n");
-    emit("\tcmp eax,ecx\n");
+    emit(pointerComparison ? "\tcmp rax,rcx\n" : "\tcmp eax,ecx\n");
     releaseTemp();
 
     const char *condition = conditionSuffix(node->op);

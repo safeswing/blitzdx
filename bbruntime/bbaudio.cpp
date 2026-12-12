@@ -120,23 +120,23 @@ bool audio_destroy(){
 }
 
 void audio_link( void(*rtSym)(const char*,void*) ){
-	rtSym( "%LoadSound$filename",bbLoadSound );
-	rtSym( "FreeSound%sound",bbFreeSound );
-	rtSym( "LoopSound%sound",bbLoopSound );
-	rtSym( "SoundPitch%sound%pitch",bbSoundPitch );
-	rtSym( "SoundVolume%sound#volume",bbSoundVolume );
-	rtSym( "SoundPan%sound#pan",bbSoundPan );
-	rtSym( "%PlaySound%sound",bbPlaySound );
-	rtSym( "%PlayMusic$midifile%mode=0",bbPlayMusic );
-	rtSym( "%PlayCDTrack%track%mode=1",bbPlayCDTrack );
-	rtSym( "StopChannel%channel",bbStopChannel );
-	rtSym( "PauseChannel%channel",bbPauseChannel );
-	rtSym( "ResumeChannel%channel",bbResumeChannel );
-	rtSym( "ChannelPitch%channel%pitch",bbChannelPitch );
-	rtSym( "ChannelVolume%channel#volume",bbChannelVolume );
-	rtSym( "ChannelPan%channel#pan",bbChannelPan );
-	rtSym( "%ChannelPlaying%channel",bbChannelPlaying );
+	rtSym( "^LoadSound$filename",bbLoadSound );
+	rtSym( "FreeSound^sound",bbFreeSound );
+	rtSym( "LoopSound^sound",bbLoopSound );
+	rtSym( "SoundPitch^sound%pitch",bbSoundPitch );
+	rtSym( "SoundVolume^sound#volume",bbSoundVolume );
+	rtSym( "SoundPan^sound#pan",bbSoundPan );
+	rtSym( "^PlaySound^sound",bbPlaySound );
+	rtSym( "^PlayMusic$midifile%mode=0",bbPlayMusic );
+	rtSym( "^PlayCDTrack%track%mode=1",bbPlayCDTrack );
+	rtSym( "StopChannel^channel",bbStopChannel );
+	rtSym( "PauseChannel^channel",bbPauseChannel );
+	rtSym( "ResumeChannel^channel",bbResumeChannel );
+	rtSym( "ChannelPitch^channel%pitch",bbChannelPitch );
+	rtSym( "ChannelVolume^channel#volume",bbChannelVolume );
+	rtSym( "ChannelPan^channel#pan",bbChannelPan );
+	rtSym( "%ChannelPlaying^channel",bbChannelPlaying );
 #ifdef PRO
-	rtSym( "%Load3DSound$filename",bbLoad3DSound );
+	rtSym( "^Load3DSound$filename",bbLoad3DSound );
 #endif
 }

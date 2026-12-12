@@ -15,7 +15,8 @@ struct Decl{
 	Type *type;			//type
 	int kind,offset;
 	ConstType *defType;	//default value
-	Decl( const string &s,Type *t,int k,ConstType *d=0 ):name(s),type(t),kind(k),defType(d){}
+	bool nativePointer;	//opaque native handle carried in a Blitz integer slot
+	Decl( const string &s,Type *t,int k,ConstType *d=0 ):name(s),type(t),kind(k),defType(d),nativePointer(false){}
 	~Decl();
 
 	virtual void getName( char *buff );

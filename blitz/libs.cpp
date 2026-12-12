@@ -76,7 +76,7 @@ static const char *moduleLoadErrorText(){
 
 static Type *typeof( int c ){
 	switch( c ){
-	case '%':return Type::int_type;
+	case '%':case '^':return Type::int_type;
 	case '#':return Type::float_type;
 	case '$':return Type::string_type;
 	}
@@ -139,7 +139,12 @@ static const char *linkRuntime(){
 		//global!
 		int start=0,end,k;
 		Type *t=Type::void_type;
-		if( !isalpha( s[0] ) ){ start=1;t=typeof( s[0] ); }
+		bool nativePointerReturn=false;
+		if( !isalpha( s[0] ) ){
+			start=1;
+			t=typeof( s[0] );
+			nativePointerReturn=(s[0]=='^');
+		}
 		for( k=1;k<s.size();++k ){
 			if( !isalnum( s[k] ) && s[k]!='_' ) break;
 		}
@@ -147,7 +152,8 @@ static const char *linkRuntime(){
 		DeclSeq *params=d_new DeclSeq();
 		string n=s.substr( start,end-start );
 		while( k<s.size() ){
-			Type *t=typeof(s[k++]);
+			int typeMarker=s[k++];
+			Type *t=typeof(typeMarker);
 			int from=k;
 			for( ;isalnum(s[k])||s[k]=='_';++k ){}
 			string str=s.substr( from,k-from );
@@ -189,9 +195,10 @@ static const char *linkRuntime(){
 				}
 			}
 			Decl *d=params->insertDecl( str,t,DECL_PARAM,defType );
+			if( d ) d->nativePointer=(typeMarker=='^');
 		}
 
-		FuncType *f=d_new FuncType( t,params,false,cfunc );
+		FuncType *f=d_new FuncType( t,params,false,cfunc,nativePointerReturn );
 		n=tolower(n);
 		runtimeEnviron->funcDecls->insertDecl( n,f,DECL_FUNC );
 		runtimeModule->addSymbolAddress( ("_f"+n).c_str(),pc );
@@ -235,8 +242,10 @@ static const char *loadUserLib( const string &userlib ){
 			_ulibkws.insert( lower_id );
 
 			Type *ty=0;
+			bool nativePointerReturn=false;
 			switch( next(in) ){
 			case '%':ty=Type::int_type;break;
+			case '^':ty=Type::int_type;nativePointerReturn=true;break;
 			case '#':ty=Type::float_type;break;
 			case '$':ty=Type::string_type;break;
 			}
@@ -253,8 +262,10 @@ static const char *loadUserLib( const string &userlib ){
 					string arg=text;
 
 					Type *ty=0;
+					bool nativePointer=false;
 					switch( next(in) ){
 					case '%':ty=Type::int_type;break;
+					case '^':ty=Type::int_type;nativePointer=true;break;
 					case '#':ty=Type::float_type;break;
 					case '$':ty=Type::string_type;break;
 					case '*':ty=Type::null_type;break;
@@ -265,6 +276,7 @@ static const char *loadUserLib( const string &userlib ){
 					ConstType *defType=0;
 
 					Decl *d=params->insertDecl( arg,ty,DECL_PARAM,defType );
+					if( d ) d->nativePointer=nativePointer;
 
 					if( curr!=',' ) break;
 					next(in);
@@ -274,7 +286,7 @@ static const char *loadUserLib( const string &userlib ){
 
 			keyWords.push_back( id );
 
-			FuncType *fn=d_new FuncType( ty,params,true,true );
+			FuncType *fn=d_new FuncType( ty,params,true,true,nativePointerReturn );
 
 			runtimeEnviron->funcDecls->insertDecl( lower_id,fn,DECL_FUNC );
 

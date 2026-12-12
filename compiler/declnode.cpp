@@ -79,6 +79,8 @@ void VarDeclNode::proto( DeclSeq *d,Environ *e ){
 	sem_type=ty;
 	Decl *decl=d->insertDecl( ident,ty,kind,defType );
 	if( !decl ) ex( "Duplicate variable name" );
+	sem_decl=decl;
+	if( expr && expr->isNativePointer() ) sem_decl->nativePointer=true;
 	if( expr ) sem_var=d_new DeclVarNode( decl );
 }
 
@@ -88,8 +90,9 @@ void VarDeclNode::semant( Environ *e ){
 void VarDeclNode::translate( Codegen *g ){
 	if( kind & DECL_GLOBAL ){
 #ifdef _WIN64
-		if( sem_type && (sem_type==Type::string_type || sem_type==Type::null_type ||
-			sem_type->structType() || sem_type->vectorType()) ){
+		if( (sem_decl && sem_decl->nativePointer) ||
+			(sem_type && (sem_type==Type::string_type || sem_type==Type::null_type ||
+			sem_type->structType() || sem_type->vectorType())) ){
 			g->align_data( 8 );
 			g->p_data( "0","_v"+ident );
 		}else{
@@ -126,10 +129,19 @@ void FuncDeclNode::semant( Environ *e ){
 	int k;
 	for( k=0;k<sem_type->params->size();++k ){
 		Decl *d=sem_type->params->decls[k];
-		if( !decls->insertDecl( d->name,d->type,d->kind ) ) ex( "duplicate identifier" );
+		Decl *localParam=decls->insertDecl( d->name,d->type,d->kind );
+		if( !localParam ) ex( "duplicate identifier" );
+		localParam->nativePointer=d->nativePointer;
 	}
 
 	stmts->semant( sem_env );
+
+	// Runtime calls in this body can reveal an opaque handle parameter.
+	for( k=0;k<sem_type->params->size();++k ){
+		Decl *d=sem_type->params->decls[k];
+		Decl *localParam=decls->findDecl( d->name );
+		if( localParam ) d->nativePointer=localParam->nativePointer;
+	}
 }
 
 void FuncDeclNode::translate( Codegen *g ){
@@ -141,8 +153,10 @@ void FuncDeclNode::translate( Codegen *g ){
 	// the x64 backend which incoming positional registers contain pointers.
 	vector<TNodeValueKind> parameterKinds;
 	for( int p=0;p<sem_type->params->size();++p ){
-		Type *type=sem_type->params->decls[p]->type;
-		if( type==Type::float_type ) parameterKinds.push_back( TVK_FLOAT32 );
+		Decl *param=sem_type->params->decls[p];
+		Type *type=param->type;
+		if( param->nativePointer ) parameterKinds.push_back( TVK_POINTER );
+		else if( type==Type::float_type ) parameterKinds.push_back( TVK_FLOAT32 );
 		else if( type==Type::string_type || type==Type::null_type ||
 			type->structType() || type->vectorType() ) parameterKinds.push_back( TVK_POINTER );
 		else parameterKinds.push_back( TVK_INT32 );

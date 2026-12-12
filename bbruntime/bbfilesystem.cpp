@@ -155,16 +155,16 @@ bool filesystem_destroy(){
 }
 
 void filesystem_link( void(*rtSym)(const char*,void*) ){
-	rtSym( "%OpenFile$filename",bbOpenFile );
-	rtSym( "%ReadFile$filename",bbReadFile );
-	rtSym( "%WriteFile$filename",bbWriteFile );
-	rtSym( "CloseFile%file_stream",bbCloseFile );
-	rtSym( "%FilePos%file_stream",bbFilePos );
-	rtSym( "%SeekFile%file_stream%pos",bbSeekFile );
+	rtSym( "^OpenFile$filename",bbOpenFile );
+	rtSym( "^ReadFile$filename",bbReadFile );
+	rtSym( "^WriteFile$filename",bbWriteFile );
+	rtSym( "CloseFile^file_stream",bbCloseFile );
+	rtSym( "%FilePos^file_stream",bbFilePos );
+	rtSym( "%SeekFile^file_stream%pos",bbSeekFile );
 
-	rtSym( "%ReadDir$dirname",bbReadDir );
-	rtSym( "CloseDir%dir",bbCloseDir );
-	rtSym( "$NextFile%dir",bbNextFile );
+	rtSym( "^ReadDir$dirname",bbReadDir );
+	rtSym( "CloseDir^dir",bbCloseDir );
+	rtSym( "$NextFile^dir",bbNextFile );
 	rtSym( "$CurrentDir",bbCurrentDir );
 	rtSym( "ChangeDir$dir",bbChangeDir );
 	rtSym( "CreateDir$dir",bbCreateDir );
