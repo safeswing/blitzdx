@@ -330,7 +330,7 @@ static void gxShowScheduledEasterEggs(CWnd *parent){
     const DWORD year=localTime.wYear;
     const DWORD month=localTime.wMonth;
     const DWORD day=localTime.wDay;
-
+	//month 9 day 27
     if(month==2 && day==15){
         gxShowSeasonalNotice(parent,"Developer Birthday!","This day is lead developers birthday! and shoutout to Senior dev","Ok",false,0,year);
     }
