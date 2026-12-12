@@ -332,7 +332,7 @@ static void gxShowScheduledEasterEggs(CWnd *parent){
     const DWORD day=localTime.wDay;
 
     if(month==2 && day==15){
-        gxShowSeasonalNotice(parent,"Developer Birthday!","This day is lead developers birthday!","Ok",false,0,year);
+        gxShowSeasonalNotice(parent,"Developer Birthday!","This day is lead developers birthday! and shoutout to Senior dev","Ok",false,0,year);
     }
     if(month==12 && day>=1 && day<=30 && gxReadDword("ChristmasSuppressedYear",0)!=year){
         gxShowSeasonalNotice(parent,"Merry Christmas","Merry Christmas everyone!","Yes!",true,"ChristmasSuppressedYear",year);
