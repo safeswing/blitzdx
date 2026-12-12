@@ -259,12 +259,12 @@ public:
         if(failures>=3){
             gxWriteDword("FailedAttempts",0);
             gxWriteQword("LockoutUntilUtc",gxUtcClockSeconds()+86400ULL);
-            AfxMessageBox("Three incorrect attempts. Developer Access is locked for 24 hours.",MB_ICONWARNING|MB_OK);
+            AfxMessageBox("Three incorrect attempts (Check Source code or contact dev for code). Developer Access is locked for 24 hours.",MB_ICONWARNING|MB_OK);
             CDialog::OnCancel();
             return;
         }
         gxWriteDword("FailedAttempts",failures);
-        AfxMessageBox("Incorrect password.",MB_ICONERROR|MB_OK);
+        AfxMessageBox("Incorrect password YOU ####### ######.",MB_ICONERROR|MB_OK);
         SetDlgItemText(IDC_DEV_PASSWORD,"");
         if(GetDlgItem(IDC_DEV_PASSWORD)) GetDlgItem(IDC_DEV_PASSWORD)->SetFocus();
     }
@@ -291,7 +291,7 @@ public:
         gxShowSeasonalNotice(this,"NNN","I think, NNN means Achivement for seeing no Memory Access Violation through out the month. if you did, thats unfortunate!","Huh?",false,0,0);
     }
     afx_msg void triggerMarkBirthday(){
-        gxShowSeasonalNotice(this,"Mark's Birthday","Happy birthday to Mark Silby","Okay!",false,0,0);
+        gxShowSeasonalNotice(this,"Mark's Birthday","Happy birthday to Mark Sibly","Okay!",false,0,0);
     }
 
     DECLARE_MESSAGE_MAP()
@@ -330,9 +330,9 @@ static void gxShowScheduledEasterEggs(CWnd *parent){
     const DWORD year=localTime.wYear;
     const DWORD month=localTime.wMonth;
     const DWORD day=localTime.wDay;
-
+	//month 9 day 27
     if(month==2 && day==15){
-        gxShowSeasonalNotice(parent,"Developer Birthday!","This day is lead developers birthday!","Ok",false,0,year);
+        gxShowSeasonalNotice(parent,"Developer Birthday!","This day is lead developers birthday! and shoutout to Senior dev","Ok",false,0,year);
     }
     if(month==12 && day>=1 && day<=30 && gxReadDword("ChristmasSuppressedYear",0)!=year){
         gxShowSeasonalNotice(parent,"Merry Christmas","Merry Christmas everyone!","Yes!",true,"ChristmasSuppressedYear",year);
@@ -341,7 +341,7 @@ static void gxShowScheduledEasterEggs(CWnd *parent){
         gxShowSeasonalNotice(parent,"Happy Halloween Everyone!","Happy Halloween to everyone!","Yes!",true,"HalloweenSuppressedYear",year);
     }
     if(month==12 && day==27){
-        gxShowSeasonalNotice(parent,"Mark's Birthday","Happy birthday to Mark Silby","Okay!",false,0,year);
+        gxShowSeasonalNotice(parent,"Mark Sibly's Birthday","Happy birthday to Mark Sibly","Okay!",false,0,year);
     }
     // November has only 30 days. The requested November 31 11:00-11:59
     // event is intentionally not assigned a replacement date.
