@@ -5,12 +5,12 @@ We are aiming to modernize the engine, and overrall compete in the modern engine
 such as DX12, Visual Editors, Rewriting GUI (MFC), x86 to x64, and most important that i think is, BlitzBasic Language programming.
 
 1. Renderer: DX12 **Current**, **Vulkan** Decided
-2. Architecture: x86 **Current**, x64 **Beta**, Arm **On Going Planning**
-3. Programming Language: Blitz++/BlitzSharp(Blitz#)/Blitz **Planned** (Needs to be chosen either one.)
-4. Explanation of Blitz++. it simply is adding modern features such as OOP, and related. To eliminate the idea of "Basic"
-5. UI: **MFC** Current, **Qt, WinUI 3, Scintilla and Win32, Keep MFC** (Needs to be chosen either one.)
+2. Architecture: x64 **Current**, Arm **On Going Planning**. x86 Is unsupported from now on v26.1+
+3. Programming Language: BlitzSharp, A hybrid that keeps classic while adding modern features. (old still works)
+4. Explanation of BlitzSharp. it simply is adding modern features such as OOP, and related. To eliminate the idea of "Basic"
+5. UI: **Nuklear** Current
 6. UI Visual: Planned to add inspector, project, viewport, hierarchy
-7. Team: Safeswing only. Unityzz just testing private builds or helping some few coding and ideas.
+7. Team: Safeswing only. Unityzz testing private builds, helping some few coding and ideas.
 
 
 
