@@ -1425,8 +1425,8 @@ void graphics_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "#GammaGreen%green",bbGammaGreen );
 	rtSym( "#GammaBlue%blue",bbGammaBlue );
 
-	rtSym( "%FrontBuffer",bbFrontBuffer );
-	rtSym( "%BackBuffer",bbBackBuffer );
+	rtSym( "@FrontBuffer",bbFrontBuffer );
+	rtSym( "@BackBuffer",bbBackBuffer );
 	rtSym( "%ScanLine",bbScanLine );
 	rtSym( "VWait%frames=1",bbVWait );
 	rtSym( "Flip%vwait=1",bbFlip );
@@ -1435,8 +1435,8 @@ void graphics_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "%GraphicsDepth",bbGraphicsDepth );
 
 	//buffer management
-	rtSym( "SetBuffer%buffer",bbSetBuffer );
-	rtSym( "%GraphicsBuffer",bbGraphicsBuffer );
+	rtSym( "SetBuffer@buffer",bbSetBuffer );
+	rtSym( "@GraphicsBuffer",bbGraphicsBuffer );
 	rtSym( "%LoadBuffer%buffer$bmpfile",bbLoadBuffer );
 	rtSym( "%SaveBuffer%buffer$bmpfile",bbSaveBuffer );
 	rtSym( "BufferDirty%buffer",bbBufferDirty );

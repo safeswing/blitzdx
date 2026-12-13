@@ -154,6 +154,9 @@ void AssNode::semant( Environ *e ){
 	if( var->sem_type->constType() ) ex( "Constants can not be assigned to" );
 	if( var->sem_type->vectorType() ) ex( "Blitz arrays can not be assigned to" );
 	expr=expr->semant( e );
+	if( FieldVarNode *field=dynamic_cast<FieldVarNode*>(var) ){
+		if( field->hasInferredType() ) field->inferType( expr->sem_type );
+	}
 	expr=expr->castTo( var->sem_type,e );
 }
 

@@ -60,13 +60,16 @@ void DeclSeqNode::transdata( Codegen *g ){
 void VarDeclNode::proto( DeclSeq *d,Environ *e ){
 
 	const bool inferType=tag=="?";
+	const bool inferField=(kind&DECL_FIELD) && inferType;
 	Type *ty=inferType ? 0 : tagType( tag,e );
 	if( !ty && !inferType ) ty=Type::int_type;
 	ConstType *defType=0;
 
 	if( expr ){
 		expr=expr->semant( e );
-		if( inferType ) ty=expr->sem_type;
+		const bool inferNativePointer=tag.empty() &&
+			expr->sem_type==Type::native_pointer_type && (kind&(DECL_LOCAL|DECL_GLOBAL));
+		if( inferType || inferNativePointer ) ty=expr->sem_type;
 		else expr=expr->castTo( ty,e );
 		if( constant || (kind&DECL_PARAM) ){
 			ConstNode *c=expr->constNode();
@@ -81,7 +84,8 @@ void VarDeclNode::proto( DeclSeq *d,Environ *e ){
 		if( kind&DECL_PARAM ){
 			defType=ty->constType();ty=defType->valueType;
 		}
-	}else if( constant || inferType ) ex( "This declaration requires an initializer" );
+	}else if( constant || (inferType && !inferField) ) ex( "This declaration requires an initializer" );
+	else if( inferField ) ty=Type::inferred_type;
 
 	sem_type=ty;
 	Decl *decl=d->insertDecl( ident,ty,kind,defType );
@@ -96,6 +100,7 @@ void VarDeclNode::translate( Codegen *g ){
 	if( kind & DECL_GLOBAL ){
 #ifdef _WIN64
 		if( sem_type && (sem_type==Type::string_type || sem_type==Type::null_type ||
+			sem_type==Type::native_pointer_type ||
 			sem_type->structType() || sem_type->vectorType()) ){
 			g->align_data( 8 );
 			g->p_data( "0","_v"+ident );
@@ -156,7 +161,7 @@ void FuncDeclNode::translate( Codegen *g ){
 	for( int p=0;p<sem_type->params->size();++p ){
 		Type *type=sem_type->params->decls[p]->type;
 		if( type==Type::float_type ) parameterKinds.push_back( TVK_FLOAT32 );
-		else if( type==Type::string_type || type==Type::null_type ||
+		else if( type==Type::string_type || type==Type::null_type || type==Type::native_pointer_type ||
 			type->structType() || type->vectorType() ) parameterKinds.push_back( TVK_POINTER );
 		else parameterKinds.push_back( TVK_INT32 );
 	}
@@ -165,6 +170,7 @@ void FuncDeclNode::translate( Codegen *g ){
 	TNodeValueKind returnKind = TVK_INT32;
 	if( sem_type->returnType==Type::float_type ) returnKind=TVK_FLOAT32;
 	else if( sem_type->returnType==Type::string_type || sem_type->returnType==Type::null_type ||
+		sem_type->returnType==Type::native_pointer_type ||
 		sem_type->returnType->structType() || sem_type->returnType->vectorType() ) returnKind=TVK_POINTER;
 	g->enter( "_f"+ident,size,parameterKinds,returnKind );
 
@@ -260,6 +266,7 @@ void StructDeclNode::translate( Codegen *g ){
 		if( type==Type::int_type ) t="__bbIntType";
 		else if( type==Type::float_type ) t="__bbFltType";
 		else if( type==Type::string_type ) t="__bbStrType";
+		else if( type==Type::native_pointer_type || type==Type::inferred_type ) t="__bbIntType";
 		else if( StructType *s=type->structType() ) t="_t"+s->ident;
 		else if( VectorType *v=type->vectorType() ) t=v->label;
 		g->p_data( t );

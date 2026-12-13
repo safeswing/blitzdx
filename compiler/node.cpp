@@ -7,7 +7,7 @@ set<string> Node::usedfuncs;
 static TNodeValueKind valueKindForType(Type *type) {
 	if (!type) return TVK_UNKNOWN;
 	if (type == Type::float_type) return TVK_FLOAT32;
-	if (type == Type::string_type || type == Type::null_type ||
+	if (type == Type::string_type || type == Type::null_type || type == Type::native_pointer_type ||
 		type->structType() || type->vectorType()) return TVK_POINTER;
 	return TVK_INT32;
 }
@@ -180,6 +180,8 @@ TNode *Node::compare( int op,TNode *l,TNode *r,Type *ty ){
 Type *Node::tagType( const string &tag,Environ *e ){
 	Type *t;
 	if( tag.size() ){
+		// Runtime signatures use @ for pointer-sized native handles.
+		if( tag=="@" ) return Type::native_pointer_type;
 		t=e->findType( tag );
 		if( !t ) ex( "Type \""+tag+"\" not found" );
 	}else t=0;

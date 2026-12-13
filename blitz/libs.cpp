@@ -83,6 +83,7 @@ static Type *typeof( int c ){
 	case '%':return Type::int_type;
 	case '#':return Type::float_type;
 	case '$':return Type::string_type;
+	case '@':return Type::native_pointer_type; // opaque pointer in a runtime signature
 	}
 	return Type::void_type;
 }
@@ -183,7 +184,10 @@ static const char *linkRuntime(){
 						if( s[k]=='-' ) ++k;
 						for( ;isdigit( s[k] );++k ){}
 					}
-					if( t==Type::int_type ){
+					if( t==Type::native_pointer_type ){
+						if( atoi(s.substr(from,k-from))!=0 ) return "native pointer defaults must be null";
+						defType=d_new ConstType();
+					}else if( t==Type::int_type ){
 						int n=atoi( s.substr( from,k-from ) );
 						defType=d_new ConstType( n );
 					}else{

@@ -193,7 +193,7 @@ TNode *CallNode::translate( Codegen *g ){
 		t=d_new TNode( IR_CALL,l,r,exprs->size()*4 );
 	}
 	if( sem_type==Type::float_type ) t->valueKind=TVK_FLOAT32;
-	else if( sem_type==Type::string_type || sem_type==Type::null_type ||
+	else if( sem_type==Type::string_type || sem_type==Type::null_type || sem_type==Type::native_pointer_type ||
 		sem_type->structType() || sem_type->vectorType() ) t->valueKind=TVK_POINTER;
 	else t->valueKind=TVK_INT32;
 

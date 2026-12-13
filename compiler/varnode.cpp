@@ -4,7 +4,7 @@
 
 static TNodeValueKind valueKindForType(Type *type) {
 	if (type == Type::float_type) return TVK_FLOAT32;
-	if (type == Type::string_type || type == Type::null_type ||
+	if (type == Type::string_type || type == Type::null_type || type == Type::native_pointer_type ||
 		type->structType() || type->vectorType()) return TVK_POINTER;
 	return TVK_INT32;
 }
@@ -136,7 +136,15 @@ void FieldVarNode::semant( Environ *e ){
 	if( !s ) ex( "Variable must be a Type (got "+expr->sem_type->name()+")" );
 	sem_field=s->fields->findDecl( ident );
 	if( !sem_field ) ex( "Type field not found" );
-	sem_type=sem_field->type;
+	sem_type=sem_field->type==Type::inferred_type ? Type::int_type : sem_field->type;
+}
+
+bool FieldVarNode::hasInferredType() const{
+	return sem_field && sem_field->type==Type::inferred_type;
+}
+
+void FieldVarNode::inferType( Type *type ){
+	if( hasInferredType() && type ) sem_field->type=sem_type=type;
 }
 
 TNode *FieldVarNode::translate( Codegen *g ){

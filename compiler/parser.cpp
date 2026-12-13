@@ -398,6 +398,7 @@ string Parser::parseTypeTag(){
 	case '%':toker->next();return "%";
 	case '#':toker->next();return "#";
 	case '$':toker->next();return "$";
+	case '@':toker->next();return "@";
 	case '.':toker->next();return parseIdent();
 	}
 	return "";
@@ -444,6 +445,7 @@ DeclNode *Parser::parseVarDecl( int kind,bool constant ){
 	int pos=toker->pos();
 	string ident=parseIdent();
 	string tag=parseTypeTag();
+	if( kind==DECL_FIELD && tag.empty() ) tag="?";
 	DeclNode *d;
 	if( toker->curr()=='[' ){
 		if( constant ) ex( "Blitz arrays may not be constant" );

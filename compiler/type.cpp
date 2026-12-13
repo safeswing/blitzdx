@@ -38,8 +38,18 @@ static struct s_type : public Type{
 	string name() { return "String"; }
 }s;
 
+static struct native_pointer_type_impl : public Type{
+	string name() { return "Native pointer"; }
+	bool canCastTo( Type *t ) { return t==this; }
+}nativePointer;
+
+static struct inferred_type_impl : public Type{
+	string name() { return "Inferred field"; }
+}inferred;
+
 bool StructType::canCastTo( Type *t ){
-	return t==this || t==Type::null_type || (this==Type::null_type && t->structType());
+	return t==this || t==Type::null_type ||
+		(this==Type::null_type && (t->structType() || t==Type::native_pointer_type));
 }
 
 bool VectorType::canCastTo( Type *t ){
@@ -62,3 +72,5 @@ Type *Type::int_type=&i;
 Type *Type::float_type=&f;
 Type *Type::string_type=&s;
 Type *Type::null_type=&n;
+Type *Type::native_pointer_type=&nativePointer;
+Type *Type::inferred_type=&inferred;

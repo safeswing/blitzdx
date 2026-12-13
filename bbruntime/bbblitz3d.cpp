@@ -2138,7 +2138,7 @@ void blitz3d_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "%LoadAnimSeq%entity$file",bbLoadAnimSeq );
 
 	rtSym( "%CreateMesh%parent=0",bbCreateMesh );
-	rtSym( "%CreateCube%parent=0",bbCreateCube );
+	rtSym( "@CreateCube@parent=0",bbCreateCube );
 	rtSym( "%CreateSphere%segments=8%parent=0",bbCreateSphere );
 	rtSym( "%CreateCylinder%segments=8%solid=1%parent=0",bbCreateCylinder );
 	rtSym( "%CreateCone%segments=8%solid=1%parent=0",bbCreateCone );
@@ -2189,7 +2189,7 @@ void blitz3d_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "#VertexW%surface%index%coord_set=0",bbVertexW );
 	rtSym( "%TriangleVertex%surface%index%vertex",bbTriangleVertex );
 
-	rtSym( "%CreateCamera%parent=0",bbCreateCamera );
+	rtSym( "@CreateCamera@parent=0",bbCreateCamera );
 	rtSym( "CameraZoom%camera#zoom",bbCameraZoom );
 	rtSym( "CameraRange%camera#near#far",bbCameraRange );
 	rtSym("#GetCameraRangeNear%camera", bbGetCameraRangeNear);
@@ -2227,7 +2227,7 @@ void blitz3d_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "%PickedSurface",bbPickedSurface );
 	rtSym( "%PickedTriangle",bbPickedTriangle );
 
-	rtSym( "%CreateLight%type=1%parent=0",bbCreateLight );
+	rtSym( "@CreateLight%type=1@parent=0",bbCreateLight );
 	rtSym( "LightColor%light#red#green#blue",bbLightColor );
 	rtSym( "LightRange%light#range",bbLightRange );
 	rtSym( "LightConeAngles%light#inner_angle#outer_angle",bbLightConeAngles );
@@ -2318,10 +2318,10 @@ void blitz3d_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym("#Distance#x1#x2#y1#y2#z1=0#z2=0", bbDistance);
 	rtSym("#DistanceSquared#x1#x2#y1#y2#z1=0#z2=0", bbDistanceSquared);
 
-	rtSym( "MoveEntity%entity#x#y#z",bbMoveEntity );
-	rtSym( "TurnEntity%entity#pitch#yaw#roll%global=0",bbTurnEntity );
+	rtSym( "MoveEntity@entity#x#y#z",bbMoveEntity );
+	rtSym( "TurnEntity@entity#pitch#yaw#roll%global=0",bbTurnEntity );
 	rtSym( "TranslateEntity%entity#x#y#z%global=0",bbTranslateEntity );
-	rtSym( "PositionEntity%entity#x#y#z%global=0",bbPositionEntity );
+	rtSym( "PositionEntity@entity#x#y#z%global=0",bbPositionEntity );
 	rtSym( "ScaleEntity%entity#x_scale#y_scale#z_scale%global=0",bbScaleEntity );
 	rtSym( "RotateEntity%entity#pitch#yaw#roll%global=0",bbRotateEntity );
 	rtSym( "PointEntity%entity%target#roll=0",bbPointEntity );

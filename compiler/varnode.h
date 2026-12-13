@@ -52,6 +52,8 @@ struct FieldVarNode : public VarNode{
 	~FieldVarNode(){ delete expr; }
 	void semant( Environ *e );
 	TNode *translate( Codegen *g );
+	bool hasInferredType() const;
+	void inferType( Type *type );
 };
 
 struct VectorVarNode : public VarNode{

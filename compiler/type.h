@@ -31,6 +31,7 @@ struct Type{
 
 	//built in types
 	static Type *void_type,*int_type,*float_type,*string_type,*null_type;
+	static Type *native_pointer_type,*inferred_type;
 };
 
 struct FuncType : public Type{
