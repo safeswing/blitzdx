@@ -4,7 +4,7 @@
 using namespace std;
 //vial 2156253213sad1983gia83bb9e39r9093i9923s09-12307h123124hbjviasdf21
 static const char *bb_err=
-"Error when creating BlitzDX process. You may have pre release, or its corrupted. if none matches contact owner";
+"Error when creating BlitzDX (Main EXE) process. You may have pre release, or its corrupted. if none matches contact owner";
 //ERR: 5318008c.
 
 static string getAppDir(){
