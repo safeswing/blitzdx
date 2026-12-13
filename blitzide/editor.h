@@ -49,6 +49,10 @@ public:
 	string getKeyword();
 	bool getModified();
 	bool getText( ostream &out );
+	string getPlainText();
+	void setPlainText( const string &text,int cursor,int selectionStart,int selectionEnd );
+	void setTextSelection(int cursor,int selectionStart,int selectionEnd);
+	int getTextCursor();
 	void getCursor( int *row,int *col );
 	bool canCutCopy();
 	bool canPaste();

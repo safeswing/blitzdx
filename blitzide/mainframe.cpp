@@ -8,6 +8,7 @@
 #include "BBRegisterDX.h"
 #include "BlitzIDEOptions.h"
 #include "SaveBB_BAK.h"
+#include "nuklear_ui.h"
 
 #include <afxcmn.h>
 #include <mmsystem.h>
@@ -68,6 +69,10 @@ BEGIN_MESSAGE_MAP( MainFrame,CFrameWnd )
 	ON_COMMAND( ID_DEBUG,programDebug )
 
 	ON_COMMAND( ID_HOME,helpHome )
+	ON_COMMAND( ID_AUTODOC,helpAutodoc )
+	ON_COMMAND( ID_HELP_CREDITS,helpCredits )
+	ON_COMMAND( ID_HELP_LANGUAGE,helpLanguage )
+	ON_COMMAND( ID_HELP_COMMANDS,helpCommands )
 	ON_COMMAND( ID_BACK,helpBack )
 	ON_COMMAND( ID_FORWARD,helpForward )
 	ON_COMMAND( ID_ABOUT,helpAbout )
@@ -347,11 +352,52 @@ static void gxShowScheduledEasterEggs(CWnd *parent){
     // event is intentionally not assigned a replacement date.
 }
 
-MainFrame::MainFrame():exit_flag(false){
+MainFrame::MainFrame():exit_flag(false),nuklearSurface(0){
+}
+
+int MainFrame::nuklearTabCount()const{
+	return tabber.size();
+}
+int MainFrame::nuklearCurrentTab()const{
+	return tabber.getCurrent();
+}
+bool MainFrame::nuklearCurrentIsEditor()const{return const_cast<MainFrame*>(this)->getEditor()!=0;}
+string MainFrame::nuklearTabText(int index)const{
+	return tabber.getTabText(index);
+}
+string MainFrame::nuklearCurrentText(){
+	Editor *editor=getEditor();
+	return editor ? editor->getPlainText() : string();
+}
+void MainFrame::nuklearSetText(const string &text,int cursor){
+	Editor *editor=getEditor();
+	if(editor) editor->setPlainText(text,cursor,cursor,cursor);
+}
+void MainFrame::nuklearSetSelection(int cursor,int selectionStart,int selectionEnd){Editor *editor=getEditor();if(editor)editor->setTextSelection(cursor,selectionStart,selectionEnd);}
+int MainFrame::nuklearTextCursor(){Editor *editor=getEditor();return editor?editor->getTextCursor():0;}
+string MainFrame::nuklearStatus(){Editor *editor=getEditor();if(!editor)return getHelp()?"BlitzDX Help":"Ready";int row,col;editor->getCursor(&row,&col);char status[96];sprintf(status,"Line %d, Column %d%s",row+1,col+1,editor->getModified()?"  Modified":"");return status;}
+void MainFrame::nuklearSelectTab(int index){
+	tabber.setCurrent(index);
+	syncNuklearPane();
+}
+
+void MainFrame::syncNuklearPane(){
+	if(!GetSafeHwnd()) return;
+	CRect r;GetClientRect(&r);int top=82;
+	for(map<CWnd*,HtmlHelp*>::iterator it=helps.begin();it!=helps.end();++it) it->second->ShowWindow(SW_HIDE);
+	if(HtmlHelp *help=getHelp()){
+		if(help->GetParent()!=this) help->SetParent(this);
+		help->MoveWindow(0,top,r.Width(),max(0,r.Height()-top-21));
+		help->ShowWindow(SW_SHOW);
+		help->SetWindowPos(&CWnd::wndTop,0,top,r.Width(),max(0,r.Height()-top-21),SWP_NOACTIVATE);
+	}else if(nuklearSurface){
+		::SetWindowPos(nuklearSurface,HWND_TOP,0,0,r.Width(),r.Height(),SWP_NOACTIVATE);
+	}
 }
 
 int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 	CFrameWnd::OnCreate( lpCreateStruct );
+	ModifyStyle(0,WS_CLIPCHILDREN);
 
 	static UINT toolbuts[]={ 
 		ID_NEW,ID_OPEN,ID_SAVE,ID_CLOSE,ID_SEPARATOR,
@@ -414,8 +460,6 @@ int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 	file->InsertMenu( 12,MF_BYPOSITION|MF_ENABLED|MF_POPUP,(UINT)menu.m_hMenu,"&Recent Files" );
 	menu.Detach();
 
-	helpHome();
-
 	trackmem( true );
 
 	if( blitzIDE.m_lpCmdLine[0] ){
@@ -425,6 +469,15 @@ int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 	}else{
 		SetCurrentDirectory( (prefs.homeDir+"/samples").c_str() );
 	}
+	helpHome();
+
+	SetMenu(0);
+	DrawMenuBar();
+	toolBar.ShowWindow(SW_HIDE);
+	statusBar.ShowWindow(SW_HIDE);
+	tabber.ShowWindow(SW_HIDE);
+	nuklearSurface=CreateNuklearSurface(GetSafeHwnd(),this);
+	syncNuklearPane();
 
 	// Seasonal notices are IDE-only and run after the main window is initialized.
 	gxShowScheduledEasterEggs(this);
@@ -433,6 +486,7 @@ int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 }
 
 void MainFrame::OnDestroy(){
+	if(nuklearSurface){DestroyNuklearSurface(nuklearSurface);nuklearSurface=0;}
 	trackmem( false );
 	WINDOWPLACEMENT wp={sizeof(wp)};
 	if( GetWindowPlacement( &wp ) ){
@@ -480,6 +534,8 @@ void MainFrame::OnSize( UINT type,int sw,int sh ){
 	}
 
 	tabber.MoveWindow( x,y,w,h );
+	if(nuklearSurface) ResizeNuklearSurface(nuklearSurface,r.Width(),r.Height());
+	syncNuklearPane();
 }
 
 static char *bbFilter=
@@ -550,6 +606,7 @@ void MainFrame::currentSet( Tabber *tabber,int index ){
 		setTitle( "no file" );
 		statusBar.SetPaneText( 1,"" );
 	}
+	syncNuklearPane();
 }
 
 void MainFrame::helpOpen( HtmlHelp *help,const string &file ){
@@ -1317,6 +1374,10 @@ void MainFrame::helpAutodoc(){
 	HtmlHelp *h=findHelp();
 	h->Navigate( (prefs.homeDir+"/help/autodoc.html").c_str() );
 }
+
+void MainFrame::helpCredits(){HtmlHelp *h=findHelp();h->Navigate((prefs.homeDir+"/help/credits.html").c_str());}
+void MainFrame::helpLanguage(){HtmlHelp *h=findHelp();h->Navigate((prefs.homeDir+"/help/language/index.html").c_str());}
+void MainFrame::helpCommands(){HtmlHelp *h=findHelp();h->Navigate((prefs.homeDir+"/help/commands/index.htm").c_str());}
 
 void MainFrame::helpBack(){
 	if( HtmlHelp *h=findHelp() ) h->GoBack();

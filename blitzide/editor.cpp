@@ -343,6 +343,37 @@ bool Editor::getText( ostream &out ){
 	return es.dwError==0;
 }
 
+string Editor::getPlainText(){
+	ostringstream out;
+	getText(out);
+	return out.str();
+}
+
+void Editor::setPlainText( const string &text,int cursor,int selectionStart,int selectionEnd ){
+	editCtrl.SetWindowText(text.c_str());
+	int length=editCtrl.GetTextLength();
+	if(cursor<0) cursor=0;
+	if(cursor>length) cursor=length;
+	selectionStart=max(0,min(selectionStart,length));
+	selectionEnd=max(0,min(selectionEnd,length));
+	if(selectionStart==selectionEnd) editCtrl.SetSel(cursor,cursor);
+	else editCtrl.SetSel(selectionStart,selectionEnd);
+	editCtrl.SetModify(true);
+	fixFmt(false);
+	cursorMoved();
+}
+
+int Editor::getTextCursor(){long start,end;editCtrl.GetSel(start,end);return (int)end;}
+
+void Editor::setTextSelection(int cursor,int selectionStart,int selectionEnd){
+	int length=editCtrl.GetTextLength();
+	cursor=max(0,min(cursor,length));selectionStart=max(0,min(selectionStart,length));selectionEnd=max(0,min(selectionEnd,length));
+	long currentStart,currentEnd;editCtrl.GetSel(currentStart,currentEnd);
+	long targetStart=selectionStart==selectionEnd?cursor:selectionStart;
+	long targetEnd=selectionStart==selectionEnd?cursor:selectionEnd;
+	if(currentStart!=targetStart||currentEnd!=targetEnd) editCtrl.SetSel(targetStart,targetEnd);
+}
+
 void Editor::cut(){
 	editCtrl.Cut();
 }

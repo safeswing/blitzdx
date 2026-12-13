@@ -87,13 +87,18 @@
 #define IDC_ENABLE_GPU_CPU_PROFILING       1036
 #define IDC_NAVIGATOR_USE_ICONS            1037
 #define IDC_CURRENT_ARCHITECTURE_VALUE       1038
+#define ID_AUTODOC                     40134
+#define ID_HELP_CREDITS                40135
+#define ID_HELP_LANGUAGE               40136
+#define ID_HELP_COMMANDS               40137
+#define ID_DEVELOPER_ACCESS            45101
 
 // Next default values for new objects
 // 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        136
-#define _APS_NEXT_COMMAND_VALUE         40134
+#define _APS_NEXT_COMMAND_VALUE         40138
 #define _APS_NEXT_CONTROL_VALUE         1039
 #define _APS_NEXT_SYMED_VALUE           101
 #endif

@@ -12,6 +12,17 @@ public:
 
 	Editor *getEditor();
 	void setTitle( const string &s );
+	int nuklearTabCount()const;
+	int nuklearCurrentTab()const;
+	bool nuklearCurrentIsEditor()const;
+	string nuklearTabText(int index)const;
+	string nuklearCurrentText();
+	void nuklearSetText(const string &text,int cursor);
+	void nuklearSetSelection(int cursor,int selectionStart,int selectionEnd);
+	int nuklearTextCursor();
+	string nuklearStatus();
+	void nuklearSelectTab(int index);
+	void syncNuklearPane();
 
 	DECLARE_DYNAMIC( MainFrame )
 	DECLARE_MESSAGE_MAP()
@@ -51,6 +62,9 @@ public:
 
 	afx_msg void helpHome();
 	afx_msg void helpAutodoc();
+	afx_msg void helpCredits();
+	afx_msg void helpLanguage();
+	afx_msg void helpCommands();
 	afx_msg void helpBack();
 	afx_msg void helpForward();
 	afx_msg void helpSupport();
@@ -88,6 +102,7 @@ private:
 	Editor *getEditor( int index );
 
 	bool exit_flag;
+	HWND nuklearSurface;
 
 	void insertRecent( const string &f );
 	void applyNavigatorToolbarStyle();
