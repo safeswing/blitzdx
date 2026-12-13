@@ -301,7 +301,11 @@ void Parser::parseStmtSeq( StmtSeqNode *stmts, int scope, bool debug ){
 			break;
 		case TYPE:
 			if( scope!=STMTS_PROG ) ex( "'Type' can only appear in main program" );
-			toker->next();structs->push_back( parseStructDecl() );
+			toker->next();structs->push_back( parseStructDecl(false) );
+			break;
+		case CLASS:
+			if( scope!=STMTS_PROG ) ex( "'Class' can only appear in main program" );
+			toker->next();structs->push_back( parseStructDecl(true) );
 			break;
 		case BBCONST:
 			if( scope!=STMTS_PROG ) ex( "'Const' can only appear in main program" );
@@ -329,6 +333,25 @@ void Parser::parseStmtSeq( StmtSeqNode *stmts, int scope, bool debug ){
 				stmt->pos=pos;pos=toker->pos();
 				stmts->push_back( stmt );
 			}while( toker->curr()==',' );
+			break;
+		case BBINT:case BBFLOAT:case BBSTR:case BBBOOL:case BBVAR:
+			{
+				int typeToken=toker->curr();
+				toker->next();
+				string tag=typeToken==BBFLOAT ? "#" : typeToken==BBSTR ? "$" :
+					(typeToken==BBBOOL || typeToken==BBINT) ? "%" : "?";
+				do{
+					string ident=parseIdent();
+					ExprNode *expr=0;
+					if( toker->curr()=='=' ){ toker->next();expr=parseExpr(false); }
+					DeclNode *d=d_new VarDeclNode(ident,tag,DECL_LOCAL,false,expr);
+					d->pos=pos;d->file=incfile;
+					StmtNode *stmt=d_new DeclStmtNode(d);
+					stmt->pos=pos;pos=toker->pos();
+					stmts->push_back(stmt);
+					if( typeToken==BBVAR && !expr ) ex("'var' declaration requires an initializer");
+				}while( toker->curr()==',' );
+			}
 			break;
 		case GLOBAL:
 			if( scope!=STMTS_PROG ) ex( "'Global' can only appear in main program" );
@@ -358,6 +381,19 @@ void Parser::parseStmtSeq( StmtSeqNode *stmts, int scope, bool debug ){
 }
 
 string Parser::parseTypeTag(){
+	if( toker->curr()==':' ){
+		toker->next();
+		int typeToken=toker->curr();
+		toker->next();
+		switch( typeToken ){
+		case BBINT:return "%";
+		case BBFLOAT:return "#";
+		case BBSTR:return "$";
+		case BBBOOL:return "%";
+		case BBVAR:return "?";
+		default:ex( "type name (int, float, string, bool, or var)" );
+		}
+	}
 	switch( toker->curr() ){
 	case '%':toker->next();return "%";
 	case '#':toker->next();return "#";
@@ -466,21 +502,51 @@ DeclNode *Parser::parseFuncDecl(bool debug){
 	return d;
 }
 
-DeclNode *Parser::parseStructDecl(){
+DeclNode *Parser::parseStructDecl(bool modernClass){
 	int pos=toker->pos();
 	string ident=parseIdent();
 	while( toker->curr()=='\n' ) toker->next();
 	a_ptr<DeclSeqNode> fields( d_new DeclSeqNode() );
-	while( toker->curr()==FIELD ){
-		do{
-			toker->next();
-			fields->push_back( parseVarDecl( DECL_FIELD,false ) );
-		}while( toker->curr()==',' );
+	for(;;){
+		if( toker->curr()==FIELD ){
+			do{
+				toker->next();
+				fields->push_back( parseVarDecl( DECL_FIELD,false ) );
+			}while( toker->curr()==',' );
+		}else if( modernClass && toker->curr()==METHOD ){
+			toker->next();funcs->push_back(parseMethodDecl(ident,false));
+		}else break;
 		while( toker->curr()=='\n' ) toker->next();
 	}
-	if( toker->curr()!=ENDTYPE ) exp( "'Field' or 'End Type'" );
+	if( toker->curr()!=(modernClass?ENDCLASS:ENDTYPE) ) exp( "'Field', 'Method', or matching end keyword" );
 	toker->next();
 	DeclNode *d=d_new StructDeclNode( ident,fields.release() );
+	d->pos=pos;d->file=incfile;
+	return d;
+}
+
+DeclNode *Parser::parseMethodDecl(const string &owner,bool debug){
+	int pos=toker->pos();
+	string method;
+	if(toker->curr()==BBNEW){ method=toker->text();toker->next(); }
+	else method=parseIdent();
+	string tag=parseTypeTag();
+	if( toker->curr()!='(' ) exp( "'('" );
+	a_ptr<DeclSeqNode> params(d_new DeclSeqNode());
+	params->push_back(d_new VarDeclNode("Self",owner,DECL_PARAM,false,0));
+	if( toker->next()!=')'){
+		for(;;){
+			params->push_back(parseVarDecl(DECL_PARAM,false));
+			if(toker->curr()!=',') break;
+			toker->next();
+		}
+		if(toker->curr()!=')') exp("')'");
+	}
+	toker->next();
+	a_ptr<StmtSeqNode> stmts(parseStmtSeq(STMTS_BLOCK,debug));
+	if(toker->curr()!=ENDMETHOD) exp("'End Method'");
+	StmtNode *ret=d_new ReturnNode(0);ret->pos=toker->pos();stmts->push_back(ret);toker->next();
+	DeclNode *d=d_new FuncDeclNode(owner+"_"+method,tag,params.release(),stmts.release());
 	d->pos=pos;d->file=incfile;
 	return d;
 }
@@ -691,7 +757,18 @@ ExprNode *Parser::parsePrimary( bool opt ){
 		break;
 	case BBNEW:
 		toker->next();t=parseIdent();
-		result=d_new NewNode( t );
+		{
+			a_ptr<ExprSeqNode> args(d_new ExprSeqNode());
+		if( toker->curr()=='(' ){
+			toker->next();
+			if( toker->curr()!=')' ){
+				delete args.release();args=parseExprSeq();
+				if( toker->curr()!=')' ) exp("')'");
+			}
+			toker->next();
+		}
+		result=d_new NewNode( t,args.release() );
+		}
 		break;
 	case FIRST:
 		toker->next();t=parseIdent();

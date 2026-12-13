@@ -649,6 +649,15 @@ void bbPostFXDOFNearFarScale(float nearScale,float farScale){ bbPostFXParameter(
 void bbPostFXDOFHighlightBoost(float boost,float threshold){ bbPostFXParameter(gxGraphics::POSTFX_DOF_HIGHLIGHT,boost,threshold); }
 void bbPostFXDOFBladeCount(int count){ bbPostFXParameter(gxGraphics::POSTFX_DOF_BLADE_COUNT,(float)count); }
 void bbPostFXDOFAnamorphic(float amount){ bbPostFXParameter(gxGraphics::POSTFX_DOF_ANAMORPHIC,amount); }
+void bbPostFXGodRays(int enabled,float intensity){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_ENABLED,(float)enabled,intensity); }
+void bbPostFXGodRaysIntensity(float value){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_INTENSITY,value); }
+void bbPostFXGodRaysExposure(float value){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_EXPOSURE,value); }
+void bbPostFXGodRaysDensity(float value){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_DENSITY,value); }
+void bbPostFXGodRaysDecay(float value){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_DECAY,value); }
+void bbPostFXGodRaysWeight(float value){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_WEIGHT,value); }
+void bbPostFXGodRaysQuality(BBStr *quality){ if(gx_graphics && quality) gx_graphics->setDX12PostFXGodRaysQuality(quality->c_str()); }
+void bbPostFXGodRaysResolution(BBStr *percentage){ if(gx_graphics && percentage) gx_graphics->setDX12PostFXGodRaysResolution(percentage->c_str()); }
+void bbPostFXGodRaysSource(float x,float y,int manual){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_SOURCE,x,y,(float)manual); }
 void bbPostFXMotionBlur(int enabled,float intensity){ bbPostFXParameter(gxGraphics::POSTFX_MOTION_BLUR_ENABLED,(float)enabled,intensity); }
 void bbPostFXMotionBlurShutterAngle(float angle){ bbPostFXParameter(gxGraphics::POSTFX_MOTION_BLUR_SHUTTER,angle); }
 void bbPostFXMotionBlurSamples(int samples){ bbPostFXParameter(gxGraphics::POSTFX_MOTION_BLUR_SAMPLES,(float)samples); }
@@ -1499,6 +1508,15 @@ void graphics_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "PostFX_DOF_HighlightBoost#boost#threshold",bbPostFXDOFHighlightBoost );
 	rtSym( "PostFX_DOF_BladeCount%count",bbPostFXDOFBladeCount );
 	rtSym( "PostFX_DOF_Anamorphic#amount",bbPostFXDOFAnamorphic );
+	rtSym( "PostFX_GodRays%enabled#intensity",bbPostFXGodRays );
+	rtSym( "PostFX_GodRays_Intensity#value",bbPostFXGodRaysIntensity );
+	rtSym( "PostFX_GodRays_Exposure#value",bbPostFXGodRaysExposure );
+	rtSym( "PostFX_GodRays_Density#value",bbPostFXGodRaysDensity );
+	rtSym( "PostFX_GodRays_Decay#value",bbPostFXGodRaysDecay );
+	rtSym( "PostFX_GodRays_Weight#value",bbPostFXGodRaysWeight );
+	rtSym( "PostFX_GodRays_Quality$quality",bbPostFXGodRaysQuality );
+	rtSym( "PostFX_GodRays_Resolution$percentage",bbPostFXGodRaysResolution );
+	rtSym( "PostFX_GodRays_Source#x#y%manual",bbPostFXGodRaysSource );
 	rtSym( "PostFX_MotionBlur%enabled#intensity",bbPostFXMotionBlur );
 	rtSym( "PostFX_MotionBlur_ShutterAngle#degrees",bbPostFXMotionBlurShutterAngle );
 	rtSym( "PostFX_MotionBlur_Samples%samples",bbPostFXMotionBlurSamples );

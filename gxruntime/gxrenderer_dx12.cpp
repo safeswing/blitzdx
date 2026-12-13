@@ -483,8 +483,8 @@ const char gxDX12PostFXShader[] =
     "struct CompositeOutput { float4 color : SV_TARGET0; float4 ssrHistory : SV_TARGET1; float4 ssrMetadata : SV_TARGET2; };\n"
     "float4 GodRaysPS(VSOutput input) : SV_TARGET {\n"
     " if(gGodRays0.x<0.5f || gGodRays2.z<0.5f || gGodRays0.w<=0.0001f) return float4(0.0f,0.0f,0.0f,1.0f);\n"
-    " float2 uv=input.uv; float2 sourceUV=saturate(gGodRays1.zw); int sampleCount=clamp((int)gGodRays2.y,4,48);\n"
-    " float2 stepUV=(uv-sourceUV)*(saturate(gGodRays0.w)/(float)sampleCount); float2 sampleUV=sourceUV;\n"
+    " float2 uv=input.uv; float2 sourceUV=saturate(gGodRays1.zw); int sampleCount=clamp((int)gGodRays2.y,4,80);\n"
+    " float2 stepUV=(uv-sourceUV)*(min(gGodRays0.w,2.0f)/(float)sampleCount); float2 sampleUV=sourceUV;\n"
     " float accumulated=0.0f; float illuminationDecay=1.0f; int marchedSamples=0;\n"
     " float2 sunTexel=gScreen.xy*8.0f; float sourceEnergy=0.0f;\n"
     " float3 sourceCenter=gScene.SampleLevel(gLinearClamp,sourceUV,0).rgb;\n"
@@ -495,21 +495,28 @@ const char gxDX12PostFXShader[] =
     " float3 sourceUp=gScene.SampleLevel(gLinearClamp,saturate(sourceUV-float2(0,sunTexel.y)),0).rgb;\n"
     " float3 sourceDown=gScene.SampleLevel(gLinearClamp,saturate(sourceUV+float2(0,sunTexel.y)),0).rgb;\n"
     " sourceEnergy=max(sourceEnergy,max(max(saturate((luminance(sourceLeft)-0.10f)*1.8f),saturate((luminance(sourceRight)-0.10f)*1.8f)),max(saturate((luminance(sourceUp)-0.10f)*1.8f),saturate((luminance(sourceDown)-0.10f)*1.8f))));\n"
-    " sourceEnergy=max(sourceEnergy,0.15f);\n"
+    " sourceEnergy=max(sourceEnergy,0.025f);\n"
     " [loop] for(int i=0;i<sampleCount;++i) {\n"
     "  if(any(sampleUV<0.0f) || any(sampleUV>1.0f)) break;\n"
     "  float rawDepth=gDepth.SampleLevel(gPointClamp,sampleUV,0).r;\n"
-    "  float skyVisibility=smoothstep(0.985f,0.9995f,rawDepth);\n"
-    "  float3 sourceMask=(gBloom0.x>0.0001f)?gBloom.SampleLevel(gLinearClamp,sampleUV,0).rgb:gScene.SampleLevel(gLinearClamp,sampleUV,0).rgb;\n"
-    "  float visibleSource=saturate(luminance(sourceMask)*2.8f);\n"
-    "  float rayVisibility=max(visibleSource,skyVisibility*sourceEnergy*0.22f);\n"
+    "  float skyVisibility=smoothstep(0.9998f,0.99999f,rawDepth);\n"
+    "  float3 sceneSample=gScene.SampleLevel(gLinearClamp,sampleUV,0).rgb;\n"
+    "  float3 bloomSample=gBloom.SampleLevel(gLinearClamp,sampleUV,0).rgb;\n"
+    "  float sceneLuma=luminance(sceneSample); float bloomLuma=luminance(bloomSample);\n"
+    "  float sceneHighlight=smoothstep(0.38f,1.45f,sceneLuma);\n"
+    "  float bloomHighlight=(gBloom0.x>0.0001f)?smoothstep(0.008f,0.16f,bloomLuma):0.0f;\n"
+    "  float visibleSource=max(sceneHighlight,bloomHighlight);\n"
+    "  float rayVisibility=max(visibleSource*0.75f,skyVisibility*sourceEnergy*0.38f);\n"
     "  accumulated+=rayVisibility*illuminationDecay; marchedSamples++; illuminationDecay*=saturate(gGodRays1.x);\n"
     "  sampleUV+=stepUV;\n"
     " }\n"
     " float rayAverage=accumulated/(float)max(marchedSamples,1);\n"
-    " float rayStrength=rayAverage*gGodRays0.y*gGodRays0.z*gGodRays1.y*6.0f*sourceEnergy;\n"
-    " float3 rays=float3(1.0f,0.84f,0.64f)*rayStrength;\n"
-    " if(gGodRays2.w>0.5f) { float3 previous=gGodRaysHistory.SampleLevel(gLinearClamp,input.uv*gGodRays2.x,0).rgb;\n"
+    " float rayStrength=rayAverage*gGodRays0.y*gGodRays0.z*gGodRays1.y*7.25f*sourceEnergy;\n"
+    " float rawTargetDepth=gDepth.SampleLevel(gPointClamp,uv,0).r;\n"
+    " float targetSky=smoothstep(0.9998f,0.99999f,rawTargetDepth);\n"
+    " float targetVisibility=lerp(0.12f,1.0f,targetSky);\n"
+    " float3 rays=float3(1.0f,0.84f,0.64f)*(rayStrength*targetVisibility);\n"
+    " if(gGodRays2.w>0.5f) { float3 previous=gGodRaysHistory.SampleLevel(gLinearClamp,input.uv,0).rgb;\n"
     "  rays=lerp(rays,previous,saturate(gGodRays3.x)); }\n"
     " return float4(max(rays,0.0f),1.0f); }\n"
     "CompositeOutput CompositePS(VSOutput input) {\n"
@@ -532,7 +539,11 @@ const char gxDX12PostFXShader[] =
     " if(gBloom0.x>0.0001f) { float3 glow=gBloom.Sample(gLinearClamp,uv).rgb*gBloomTintClamp.rgb;\n"
     "  if(gBloomExtra.y>0.0001f && gBloomExtra.z>0.5f) { float3 dirt=gDirt.Sample(gLinearClamp,uv).rgb; glow*=lerp(float3(1.0f,1.0f,1.0f),dirt,saturate(gBloomExtra.y)); }\n"
     "  color+=glow*gBloom0.x; }\n"
-    " if(gGodRays0.x>0.5f && gGodRays2.z>0.5f) { float2 raysUV=uv*saturate(gGodRays2.x); color+=gGodRays.Sample(gLinearClamp,raysUV).rgb; }\n"
+    " if(gGodRays0.x>0.5f && gGodRays2.z>0.5f) { float2 haloStep=gScreen.xy*3.0f;\n"
+    "  float3 rays=gGodRays.Sample(gLinearClamp,uv).rgb;\n"
+    "  float3 rayHalo=(gGodRays.Sample(gLinearClamp,saturate(uv+float2(haloStep.x,0))).rgb+gGodRays.Sample(gLinearClamp,saturate(uv-float2(haloStep.x,0))).rgb+\n"
+    "   gGodRays.Sample(gLinearClamp,saturate(uv+float2(0,haloStep.y))).rgb+gGodRays.Sample(gLinearClamp,saturate(uv-float2(0,haloStep.y))).rgb)*0.25f;\n"
+    "  color+=rays+rayHalo*(0.16f+gBloom0.x*0.08f); }\n"
     " if(gHdr0.x>0.0001f) { color=max(color,0.0f)*gHdr0.x; color=(color-gHdr0.z)*gHdr0.y+gHdr0.z;\n"
     "  color=acesToneMap(max(color,0.0f)); float3 whiteMapped=acesToneMap(float3(gHdr0.w,gHdr0.w,gHdr0.w)); float white=max(whiteMapped.r,0.0001f); color=saturate(color/white);\n"
     "  color=lerp(color,color/(1.0f+max(color-0.5f,0.0f)*gHdr1.x),saturate(gHdr1.x));\n"
@@ -1061,7 +1072,7 @@ struct gxRendererDX12Impl{
         postFXSettings.godRays1[2]=0.5f; postFXSettings.godRays1[3]=0.15f;
         postFXSettings.godRays2[0]=0.50f; postFXSettings.godRays2[1]=20.0f;
         postFXSettings.godRays2[2]=0.0f; postFXSettings.godRays2[3]=0.0f;
-        postFXSettings.godRays3[0]=0.82f; postFXSettings.godRays3[1]=0.0f;
+        postFXSettings.godRays3[0]=0.70f; postFXSettings.godRays3[1]=0.0f;
         postFXSettings.godRays3[2]=2.0f;
         postFXInclude2D=true; depthState=D3D12_RESOURCE_STATE_DEPTH_WRITE;
         overlayActive=false; overlayPrepared=false;
@@ -4182,7 +4193,7 @@ bool gxRendererDX12::endFrame(){
         fabsf(constants.godRays1[3]-impl->previousGodRaysSourceY)<0.008f &&
         fabsf(constants.godRays2[0]-impl->previousGodRaysResolutionScale)<0.001f;
     constants.godRays2[3]=godRaysHistoryStable ? 1.0f : 0.0f;
-    constants.godRays3[0]=0.82f;
+    constants.godRays3[0]=0.70f;
     if(!impl->postFXEnabled) constants.godRays0[0]=0.0f;
     memcpy(constantMemory,&constants,sizeof(constants));
     memset((unsigned char*)constantMemory+sizeof(constants),0,
@@ -4594,7 +4605,7 @@ void gxRendererDX12::setPostFXParameter(int parameter,float a,float b,float c,fl
     case 58: p.godRays1[1]=gxClampPostFXValue(a,0.0f,2.0f); break;
     case 59: {
         const int quality=(int)gxClampPostFXValue((FLOAT)(int)a,0.0f,6.0f);
-        const FLOAT sampleCounts[7]={4.0f,6.0f,10.0f,14.0f,20.0f,32.0f,48.0f};
+        const FLOAT sampleCounts[7]={8.0f,12.0f,20.0f,32.0f,48.0f,64.0f,80.0f};
         p.godRays2[1]=sampleCounts[quality]; p.godRays3[2]=(FLOAT)quality;
         break;
     }

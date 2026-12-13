@@ -484,7 +484,7 @@ void MainFrame::OnSize( UINT type,int sw,int sh ){
 
 static char *bbFilter=
 
-"Blitz Basic files (.bb)|*.bb|"
+"BlitzSharp files (.bb)|*.bb|"
 
 #ifdef PRO
 "Image files (.bmp,.jpg,.png,.tga,.iff,.pcx)|*.bmp;*.jpg;*.png;*.tga;*.iff;*.pcx|"
@@ -620,7 +620,7 @@ bool MainFrame::open( const string &f ){
 		CFileDialog fd( true,"bb",filter.c_str(),n,bbFilter );
 		char *i_dir=strdup( file.c_str() );
 		fd.m_ofn.lpstrInitialDir=i_dir;
-		fd.m_ofn.lpstrTitle="Open Blitz Basic File...";
+		fd.m_ofn.lpstrTitle="Open BlitzSharp File...";
 		int nn=fd.DoModal();free( i_dir );
 		if( nn==IDCANCEL ) return false;
 
@@ -695,7 +695,7 @@ bool MainFrame::save( int n ){
 		tabber.setCurrent( n );
 		int df=OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|OFN_HIDEREADONLY|OFN_EXPLORER|OFN_OVERWRITEPROMPT;
 		CFileDialog fd( false,"bb","*.bb",df,bbFilter );
-		fd.m_ofn.lpstrTitle="Save Blitz Basic program as...";
+		fd.m_ofn.lpstrTitle="Save BlitzSharp program as...";
 		if( fd.DoModal()==IDCANCEL ) return false;
 		t=fd.GetPathName();
 		tabber.setTabText( n,getFile( t ) );

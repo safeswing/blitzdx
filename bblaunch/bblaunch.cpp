@@ -24,7 +24,7 @@ static bool fileExists( const string &path ){
 }
 
 static void fail( const char *p ){
-	::MessageBox( 0,p,"Blitz Basic Error",MB_SETFOREGROUND|MB_TOPMOST|MB_ICONERROR );
+	::MessageBox( 0,p,"BlitzSharp Error",MB_SETFOREGROUND|MB_TOPMOST|MB_ICONERROR );
 	ExitProcess(-1);
 }
 

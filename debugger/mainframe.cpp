@@ -7,6 +7,8 @@
 
 #include "../gxruntime/gxutf8.h"
 
+#include <sstream>
+
 #define WM_IDLEUPDATECMDUI  0x0363  // wParam == bDisableIfNoHandler
 
 enum{
@@ -55,12 +57,23 @@ int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 
 	string tb=prefs.homeDir+"/cfg/dbg_toolbar.bmp";
 
-	//Toolbar
+	// Prefer the bitmap embedded in debugger.dll. The external-only path fails
+	// in installs where cfg/dbg_toolbar.bmp was not copied beside the runtime.
 	HBITMAP toolbmp=(HBITMAP)LoadImage(
-	0,tb.c_str(),IMAGE_BITMAP,0,0,LR_LOADFROMFILE|LR_LOADMAP3DCOLORS );
+		AfxGetInstanceHandle(),MAKEINTRESOURCE(IDB_BITMAP1),IMAGE_BITMAP,0,0,LR_CREATEDIBSECTION );
+	if(!toolbmp){
+		toolbmp=(HBITMAP)LoadImage(
+			0,tb.c_str(),IMAGE_BITMAP,0,0,LR_LOADFROMFILE|LR_LOADMAP3DCOLORS );
+	}
 
-	BITMAP bm;
-	GetObject( toolbmp,sizeof(bm),&bm );
+	BITMAP bm={0};
+	const bool haveToolbarBitmap=toolbmp && GetObject( toolbmp,sizeof(bm),&bm )==sizeof(bm);
+	if(!haveToolbarBitmap){
+		if(toolbmp) DeleteObject(toolbmp);
+		toolbmp=0;
+		bm.bmWidth=16*6;
+		bm.bmHeight=16;
+	}
 
 	int n=0;
 	UINT toolbuts[]={ ID_STOP,ID_RUN,ID_STEPOVER,ID_STEPINTO,ID_STEPOUT,ID_END };
@@ -72,7 +85,7 @@ int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 	butsz.cx=imgsz.cx+7;butsz.cy=imgsz.cy+6;
 
 	toolBar.CreateEx( this,TBSTYLE_FLAT,WS_CHILD|WS_VISIBLE|CBRS_TOP|CBRS_TOOLTIPS );
-	toolBar.SetBitmap( toolbmp );
+	if(toolbmp) toolBar.SetBitmap( toolbmp );
 	toolBar.SetSizes( butsz,imgsz );
 	toolBar.SetButtons( toolbuts,toolcnt );
 

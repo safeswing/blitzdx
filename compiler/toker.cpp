@@ -34,6 +34,10 @@ static void makeKeywords(){
 	alphaTokes["End Function"]=ENDFUNCTION;
 	alphaTokes["Type"]=TYPE;
 	alphaTokes["End Type"]=ENDTYPE;
+	alphaTokes["Class"]=CLASS;
+	alphaTokes["End Class"]=ENDCLASS;
+	alphaTokes["Method"]=METHOD;
+	alphaTokes["End Method"]=ENDMETHOD;
 	alphaTokes["Each"]=EACH;
 	alphaTokes["Local"]=LOCAL;
 	alphaTokes["Global"]=GLOBAL;
@@ -58,6 +62,9 @@ static void makeKeywords(){
 	alphaTokes["Int"]=BBINT;
 	alphaTokes["Float"]=BBFLOAT;
 	alphaTokes["Str"]=BBSTR;
+	alphaTokes["String"]=BBSTR;
+	alphaTokes["Bool"]=BBBOOL;
+	alphaTokes["Var"]=BBVAR;
 	alphaTokes["Include"]=INCLUDE;
 
 	alphaTokes["New"]=BBNEW;

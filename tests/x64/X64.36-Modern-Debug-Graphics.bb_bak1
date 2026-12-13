@@ -1,0 +1,28 @@
+Graphics3D 640, 480, 32, 2
+SetBuffer BackBuffer()
+
+Type Player
+    Field mesh
+    Field moveSpeed: Float
+    Field isAlive: Bool
+End Type
+
+Var p = New Player()
+p\mesh = CreateCube()
+p\moveSpeed = 0.05
+p\isAlive = True
+
+Local cam = CreateCamera()
+PositionEntity cam, 0, 1, -5
+Local light = CreateLight()
+Local frameCount = 0
+
+While frameCount < 600
+    If p\isAlive Then TurnEntity p\mesh, 0, 1.0, 0
+    RenderWorld
+    Text 10, 10, "BlitzSharp modern object debug smoke test"
+    Flip
+    frameCount = frameCount + 1
+Wend
+
+End

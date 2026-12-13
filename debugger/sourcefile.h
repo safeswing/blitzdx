@@ -2,7 +2,8 @@
 #ifndef SOURCEFILE_H
 #define SOURCEFILE_H
 
-class SourceFile : public CRichEditCtrl{
+class SourceFile : public CEdit{
+	CBrush backgroundBrush;
 public:
 	SourceFile();
 	~SourceFile();
@@ -13,6 +14,7 @@ public:
 	DECLARE_MESSAGE_MAP()
 
 	afx_msg int  OnCreate( LPCREATESTRUCT lpCreateStruct );
+	afx_msg HBRUSH CtlColor( CDC *dc,UINT ctlColor );
 };
 
 #endif

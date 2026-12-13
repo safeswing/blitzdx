@@ -133,7 +133,7 @@ TNode *ArrayVarNode::translate( Codegen *g ){
 void FieldVarNode::semant( Environ *e ){
 	expr=expr->semant( e );
 	StructType *s=expr->sem_type->structType();
-	if( !s ) ex( "Variable must be a Type" );
+	if( !s ) ex( "Variable must be a Type (got "+expr->sem_type->name()+")" );
 	sem_field=s->fields->findDecl( ident );
 	if( !sem_field ) ex( "Type field not found" );
 	sem_type=sem_field->type;

@@ -59,13 +59,15 @@ void DeclSeqNode::transdata( Codegen *g ){
 ////////////////////////////
 void VarDeclNode::proto( DeclSeq *d,Environ *e ){
 
-	Type *ty=tagType( tag,e );
-	if( !ty ) ty=Type::int_type;
+	const bool inferType=tag=="?";
+	Type *ty=inferType ? 0 : tagType( tag,e );
+	if( !ty && !inferType ) ty=Type::int_type;
 	ConstType *defType=0;
 
 	if( expr ){
 		expr=expr->semant( e );
-		expr=expr->castTo( ty,e );
+		if( inferType ) ty=expr->sem_type;
+		else expr=expr->castTo( ty,e );
 		if( constant || (kind&DECL_PARAM) ){
 			ConstNode *c=expr->constNode();
 			if( !c ) ex( "Expression must be constant" );
@@ -79,7 +81,7 @@ void VarDeclNode::proto( DeclSeq *d,Environ *e ){
 		if( kind&DECL_PARAM ){
 			defType=ty->constType();ty=defType->valueType;
 		}
-	}else if( constant ) ex( "Constants must be initialized" );
+	}else if( constant || inferType ) ex( "This declaration requires an initializer" );
 
 	sem_type=ty;
 	Decl *decl=d->insertDecl( ident,ty,kind,defType );

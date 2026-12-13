@@ -141,7 +141,11 @@ struct RelExprNode : public ExprNode{
 
 struct NewNode : public ExprNode{
 	string ident;
-	NewNode( const string &i ):ident(i){}
+	ExprSeqNode *args;
+	CallNode *constructorCall;
+	Decl *tempDecl;
+	NewNode( const string &i,ExprSeqNode *a=0 ):ident(i),args(a),constructorCall(0),tempDecl(0){}
+	~NewNode(){ delete args;delete constructorCall; }
 	ExprNode *semant( Environ *e );
 	TNode *translate( Codegen *g );
 };

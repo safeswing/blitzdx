@@ -3,9 +3,10 @@
 #include "sourcefile.h"
 #include "prefs.h"
 
-IMPLEMENT_DYNAMIC( SourceFile,CRichEditCtrl )
-BEGIN_MESSAGE_MAP( SourceFile,CRichEditCtrl )
+IMPLEMENT_DYNAMIC( SourceFile,CEdit )
+BEGIN_MESSAGE_MAP( SourceFile,CEdit )
 	ON_WM_CREATE()
+	ON_WM_CTLCOLOR_REFLECT()
 END_MESSAGE_MAP()
 
 SourceFile::SourceFile(){
@@ -15,37 +16,34 @@ SourceFile::~SourceFile(){
 }
 
 int SourceFile::OnCreate( LPCREATESTRUCT lpCreateStruct ){
-	CRichEditCtrl::OnCreate( lpCreateStruct );
+	CEdit::OnCreate( lpCreateStruct );
 
 	SetReadOnly( true );
 	SetFont( &prefs.editFont );
-	SetBackgroundColor( false,prefs.rgb_bkgrnd );
-
-	CHARFORMAT fmt={sizeof( fmt )};
-	fmt.dwMask=CFM_COLOR;
-	fmt.crTextColor=prefs.rgb_default;
-
-	SetSel( 0,-1 );
-	SetDefaultCharFormat( fmt );
-	SetSelectionCharFormat( fmt );
-	SetSel( 0,0 );
+	backgroundBrush.CreateSolidBrush( prefs.rgb_bkgrnd );
 
 	return 0;
 }
 
+HBRUSH SourceFile::CtlColor( CDC *dc,UINT ctlColor ){
+	dc->SetTextColor( prefs.rgb_default );
+	dc->SetBkColor( prefs.rgb_bkgrnd );
+	return (HBRUSH)backgroundBrush.GetSafeHandle();
+}
+
 void SourceFile::highLight( int row,int col ){
-	int pos=LineIndex( row )+col;
-	HideSelection( true,false );
+	int linePos=LineIndex( row );
+	if( linePos<0 ) return;
+	int pos=linePos+col;
 	bool quote=false;
-	int end=pos,len=GetTextLength();
+	int end=pos,len=GetWindowTextLength();
+	vector<char> text(len+1);
+	GetWindowText( &text[0],len+1 );
 	while( end<len ){
-		char temp[8];
-		SetSel( end,end+1 );
-		GetSelText( temp );
-		if( temp[0]=='\"' ) quote=!quote;
-		if( !quote && (temp[0]==':' || !isprint( temp[0] )) ) break;
+		char ch=text[end];
+		if( ch=='\"' ) quote=!quote;
+		if( !quote && (ch==':' || !isprint( ch )) ) break;
 		++end;
 	}
-	HideSelection( false,false );
 	SetSel( pos,end );
 }

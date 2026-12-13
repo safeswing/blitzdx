@@ -47,7 +47,8 @@ private:
 	DeclNode *parseVarDecl( int kind,bool constant );
 	DimNode  *parseArrayDecl();
 	DeclNode *parseFuncDecl(bool debug);
-	DeclNode *parseStructDecl();
+	DeclNode *parseStructDecl(bool modernClass=false);
+	DeclNode *parseMethodDecl(const string &owner,bool debug);
 
 	ExprSeqNode *parseExprSeq();
 

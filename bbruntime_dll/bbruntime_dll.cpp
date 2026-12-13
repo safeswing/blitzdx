@@ -174,7 +174,7 @@ static map<string,int> runtime_syms;
 static Runtime *runtime;
 
 static void fail(){
-	MessageBox( 0,"Unable to run Blitz Basic module",0,0 );
+	MessageBox( 0,"Unable to run BlitzSharp module",0,0 );
 	ExitProcess(-1);
 }
 
@@ -289,7 +289,7 @@ int __stdcall bbWinMain(){
 #endif
 
 #ifdef SCHOOLS
-	MessageBox( GetDesktopWindow(),"Created with the schools version of Blitz Basic","Blitz Basic Message",MB_OK );
+	MessageBox( GetDesktopWindow(),"Created with the schools version of BlitzSharp","BlitzSharp Message",MB_OK );
 #endif
 
 	runtime=runtimeGetRuntime();

@@ -279,6 +279,8 @@ copy /Y "$(ProjectDir)ide_toolbar.bmp" "$(OutDir)cfg\ide_toolbar.bmp"</Command>
     <ResourceCompile Include="blitzide.rc" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\..\..\Downloads\nuklear.h" />
+    <ClInclude Include="..\..\..\Downloads\nuklear_d3d12.h" />
     <ClInclude Include="about.h" />
     <ClInclude Include="BBRegisterDX.h" />
     <ClInclude Include="BlitzIDEOptions.h" />

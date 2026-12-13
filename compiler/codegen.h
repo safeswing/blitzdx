@@ -57,6 +57,11 @@ struct TNode{
 			if (l && (l->valueKind == TVK_ADDRESS || l->valueKind == TVK_POINTER)) return TVK_ADDRESS;
 			if (r && (r->valueKind == TVK_ADDRESS || r->valueKind == TVK_POINTER)) return TVK_ADDRESS;
 			return TVK_INT32;
+		case IR_JUMPT: case IR_JUMPF:
+			// These nodes test a value and branch while leaving it in RAX. Keep
+			// its type so debug null checks do not turn pointer arithmetic into
+			// 32-bit integer arithmetic on x64.
+			return l ? l->valueKind : TVK_UNKNOWN;
 		case IR_CONST: case IR_AND: case IR_OR: case IR_LOR: case IR_XOR:
 		case IR_SHL: case IR_SHR: case IR_SAR: case IR_NEG: case IR_SUB:
 		case IR_MUL: case IR_DIV: case IR_MOD: case IR_ABS: case IR_SGN:

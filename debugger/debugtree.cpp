@@ -46,6 +46,12 @@ static string typeTag( Type *t ){
 	return "";
 }
 
+static bool readDebugMemory(const void *address,void *value,size_t size){
+	if(!address || !value || !size) return false;
+	SIZE_T bytesRead=0;
+	return ReadProcessMemory(GetCurrentProcess(),address,value,size,&bytesRead) && bytesRead==size;
+}
+
 HTREEITEM DebugTree::insertVar( void *var,Decl *d,const string &name,HTREEITEM it,HTREEITEM parent ){
 
 	string s=name;
@@ -68,17 +74,23 @@ HTREEITEM DebugTree::insertVar( void *var,Decl *d,const string &name,HTREEITEM i
 		Type *t=d->type;
 		s+=typeTag( t );
 		if( t->intType() ){
-			s+="="+itoa( *(int*)var );
+			int value=0;
+			if(readDebugMemory(var,&value,sizeof(value))) s+="="+itoa(value);
 		}else if( t->floatType() ){
-			s+="="+ftoa( *(float*)var );
+			float value=0.0f;
+			if(readDebugMemory(var,&value,sizeof(value))) s+="="+ftoa(value);
 		}else if( t->stringType() ){
-			BBStr *str=*(BBStr**)var;
-			if( str ) s+="=\""+*str+'\"';
-			else s+="=\"\"";
+			BBStr *str=0;
+			if(readDebugMemory(var,&str,sizeof(str))) s+=str?"=\"<string>\"":"=\"\"";
 		}else if( st ){
-			var=*(void**)var;
-			if( var ) var=*(void**)var;
-			if( !var ) s+=" (Null)";
+			void *object=0;
+			if(!readDebugMemory(var,&object,sizeof(object))) s+=" (unavailable)";
+			else if(!object) s+=" (Null)";
+			else s+=" (object)";
+			// Object field inspection used to dereference runtime object memory
+			// directly. Keep the debugger stable until runtime/type layouts can be
+			// validated across the compiler and debugger modules.
+			var=0;
 		}
 	}
 

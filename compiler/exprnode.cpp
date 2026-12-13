@@ -4,6 +4,7 @@
 
 #include <math.h>
 #include <float.h>
+#include <sstream>
 #ifdef _M_X64
 #include <xmmintrin.h>
 #endif
@@ -658,12 +659,34 @@ ExprNode *NewNode::semant( Environ *e ){
 	sem_type=e->findType( ident );
 	if( !sem_type ) ex( "custom type name not found" );
 	if( sem_type->structType()==0 ) ex( "type is not a custom type" );
+	if(args) args->semant(e);
+	Decl *constructor=e->findFunc(ident+"_New");
+	if((args && args->size()) || constructor){
+		if(!constructor) ex("Constructor '"+ident+"_New' not found");
+		static unsigned int nextTemporary=0;
+		ostringstream tempName;tempName<<"__construct_"<<nextTemporary++;
+		tempDecl=e->decls->insertDecl(tempName.str(),sem_type,DECL_LOCAL);
+		a_ptr<ExprSeqNode> callArgs(d_new ExprSeqNode());
+		DeclVarNode *selfVar=d_new DeclVarNode(tempDecl);
+		callArgs->push_back(d_new VarExprNode(selfVar));
+		for(int i=0;i<args->size();++i){ callArgs->push_back(args->exprs[i]);args->exprs[i]=0; }
+		delete args;args=0;
+		constructorCall=d_new CallNode(ident+"_New","",callArgs.release());
+		constructorCall=static_cast<CallNode*>(constructorCall->semant(e));
+	}
 	return this;
 }
 
 TNode *NewNode::translate( Codegen *g ){
 	TNode *value=call( "__bbObjNew",global( "_t"+ident ) );
 	value->valueKind=TVK_POINTER;
+	if(constructorCall){
+		DeclVarNode temp(tempDecl);
+		TNode *allocate=temp.store(g,value);
+		TNode *initialize=constructorCall->translate(g);
+		TNode *result=temp.load(g);
+		return d_new TNode(IR_SEQ,allocate,d_new TNode(IR_SEQ,initialize,result));
+	}
 	return value;
 }
 
