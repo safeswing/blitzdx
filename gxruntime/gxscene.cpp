@@ -838,6 +838,8 @@ void gxScene::render( gxMesh *m,int first_vert,int vert_cnt,int first_tri,int tr
 
 void gxScene::end(){
 	if( dx12Renderer ){
+		if( !dx12Renderer->flushScene() && graphics && graphics->runtime )
+			graphics->runtime->debugLog( dx12Renderer->getLastError() );
 		// Keep the current target bound through Blitz3D's 2D pass. Flip/endFrame
 		// transitions an offscreen target back to PIXEL_SHADER_RESOURCE before
 		// presenting; SetBuffer can switch targets between camera passes.

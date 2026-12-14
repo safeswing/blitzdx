@@ -38,6 +38,7 @@ int _stdcall WinMain( HINSTANCE inst,HINSTANCE prev,char *cmd,int show ){
 	// The x64 development output places the IDE beside this launcher in
 	// _release\\bin\\x64. Keep that directory as the x64 installation root
 	// so cfg, help, Games, and userlibs resolve beside the x64 tools.
+    //Forgive  
 	string adjacentIDE=appDir+"\\ide.exe";
 	if( fileExists( adjacentIDE ) ){
 		idePath=adjacentIDE;

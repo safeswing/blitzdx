@@ -30,7 +30,7 @@ ExprNode *CastNode::semant( Environ *e ){
 		ExprNode *e;
 		if( type==Type::int_type ) e=d_new IntConstNode( c->intValue() );
 		else if( type==Type::float_type ) e=d_new FloatConstNode( c->floatValue() );
-		else if (type->structType()) e = d_new NullConstNode();
+		else if (type->structType() || type->listType()) e = d_new NullConstNode();
 		else e=d_new StringConstNode( c->stringValue() );
 		delete this;
 		return e;
@@ -194,7 +194,7 @@ TNode *CallNode::translate( Codegen *g ){
 	}
 	if( sem_type==Type::float_type ) t->valueKind=TVK_FLOAT32;
 	else if( sem_type==Type::string_type || sem_type==Type::null_type || sem_type==Type::native_pointer_type ||
-		sem_type->structType() || sem_type->vectorType() ) t->valueKind=TVK_POINTER;
+		sem_type->structType() || sem_type->vectorType() || sem_type->listType() ) t->valueKind=TVK_POINTER;
 	else t->valueKind=TVK_INT32;
 
 	if( f->returnType->stringType() ){
@@ -514,7 +514,8 @@ TNode *BinExprNode::translate( Codegen *g ){
 ExprNode *ArithExprNode::semant( Environ *e ){
 	lhs=lhs->semant(e);
 	rhs=rhs->semant(e);
-	if( lhs->sem_type->structType() || rhs->sem_type->structType() ){
+	if( lhs->sem_type->structType() || rhs->sem_type->structType() ||
+		lhs->sem_type->listType() || rhs->sem_type->listType() ){
 		ex( "Arithmetic operator cannot be applied to custom type objects" );
 	}
 	if( lhs->sem_type==Type::string_type || rhs->sem_type==Type::string_type ){
@@ -596,7 +597,8 @@ TNode *ArithExprNode::translate( Codegen *g ){
 ExprNode *RelExprNode::semant( Environ *e ){
 	lhs=lhs->semant(e);
 	rhs=rhs->semant(e);
-	if( lhs->sem_type->structType() || rhs->sem_type->structType() ){
+	if( lhs->sem_type->structType() || rhs->sem_type->structType() ||
+		lhs->sem_type->listType() || rhs->sem_type->listType() ){
 		if( op!='=' && op!=NE ) ex( "Illegal operator for custom type objects" );
 		opType=lhs->sem_type!=Type::null_type ? lhs->sem_type : rhs->sem_type;
 	}else if( lhs->sem_type==Type::string_type || rhs->sem_type==Type::string_type ){
@@ -656,6 +658,27 @@ TNode *RelExprNode::translate( Codegen *g ){
 // New expression //
 ////////////////////
 ExprNode *NewNode::semant( Environ *e ){
+	if( ident=="list" ){
+		if( elementIdent.empty() ) ex( "List<T> requires an element type" );
+		Type *element=e->findType( elementIdent );
+		if( !element || element==Type::null_type || element->listType() ||
+			(element!=Type::int_type && element!=Type::float_type && element!=Type::string_type &&
+			!element->structType()) ) ex( "List<T> element type is not supported" );
+		Environ *owner=e;
+		while( owner->globals ) owner=owner->globals;
+		ListType *listType=0;
+		for( int k=0;k<owner->types.size();++k ){
+			ListType *candidate=owner->types[k]->listType();
+			if( candidate && candidate->elementType==element ){ listType=candidate;break; }
+		}
+		if( !listType ){
+			listType=d_new ListType( element );
+			owner->types.push_back( listType );
+		}
+		if( args && args->size() ) ex( "List<T> constructor takes no parameters" );
+		sem_type=listType;
+		return this;
+	}
 	sem_type=e->findType( ident );
 	if( !sem_type ) ex( "custom type name not found" );
 	if( sem_type->structType()==0 ) ex( "type is not a custom type" );
@@ -678,6 +701,18 @@ ExprNode *NewNode::semant( Environ *e ){
 }
 
 TNode *NewNode::translate( Codegen *g ){
+	if( ListType *list=sem_type->listType() ){
+		Type *element=list->elementType;
+		string desc;
+		if( element==Type::int_type ) desc="__bbIntType";
+		else if( element==Type::float_type ) desc="__bbFltType";
+		else if( element==Type::string_type ) desc="__bbStrType";
+		else if( StructType *s=element->structType() ) desc="_t"+s->ident;
+		else ex( "List<T> element type is not supported" );
+		TNode *value=call( "__bbListNew",global(desc) );
+		value->valueKind=TVK_POINTER;
+		return value;
+	}
 	TNode *value=call( "__bbObjNew",global( "_t"+ident ) );
 	value->valueKind=TVK_POINTER;
 	if(constructorCall){
@@ -688,6 +723,73 @@ TNode *NewNode::translate( Codegen *g ){
 		return d_new TNode(IR_SEQ,allocate,d_new TNode(IR_SEQ,initialize,result));
 	}
 	return value;
+}
+
+static string listElementDescriptor( Type *element ){
+	if( element==Type::int_type ) return "__bbIntType";
+	if( element==Type::float_type ) return "__bbFltType";
+	if( element==Type::string_type ) return "__bbStrType";
+	if( StructType *s=element->structType() ) return "_t"+s->ident;
+	Node::ex( "List<T> element type is not supported" );
+	return "";
+}
+
+ExprNode *MemberCallNode::semant( Environ *e ){
+	receiver=receiver->semant(e);
+	if( ListType *list=receiver->sem_type->listType() ){
+		if( method!="add" && method!="remove" ) ex( "List<T> has no method '"+method+"'" );
+		if( args->size()!=1 ) ex( "List<T>.Add and Remove require one parameter" );
+		args->semant(e);
+		args->exprs[0]=args->exprs[0]->castTo(list->elementType,e);
+		tempDecl=e->decls->insertDecl(genLabel(),list->elementType,DECL_LOCAL);
+		if( !tempDecl ) ex();
+		listAdd=method=="add";
+		listRemove=!listAdd;
+		sem_type=Type::int_type;
+		return this;
+	}
+	StructType *owner=receiver->sem_type->structType();
+	if( !owner ) ex( "Method receiver must be a class or List<T>" );
+	ExprSeqNode *callArgs=d_new ExprSeqNode();
+	callArgs->push_back(receiver);receiver=0;
+	for( int k=0;k<args->size();++k ){
+		callArgs->push_back(args->exprs[k]);args->exprs[k]=0;
+	}
+	delete args;args=0;
+	lowered=d_new CallNode(owner->ident+"_"+method,"",callArgs);
+	lowered=static_cast<CallNode*>(lowered->semant(e));
+	sem_type=lowered->sem_type;
+	return this;
+}
+
+TNode *MemberCallNode::translate( Codegen *g ){
+	if( lowered ) return lowered->translate(g);
+	ListType *list=receiver->sem_type->listType();
+	DeclVarNode temp(tempDecl);
+	TNode *store=temp.store(g,args->exprs[0]->translate(g));
+	TNode *value=call(listAdd ? "__bbListAdd" : "__bbListRemove",
+		receiver->translate(g),temp.translate(g),global(listElementDescriptor(list->elementType)));
+	value->valueKind=TVK_INT32;
+	return d_new TNode(IR_SEQ,store,value);
+}
+
+ExprNode *MemberPropertyNode::semant( Environ *e ){
+	receiver=receiver->semant(e);
+	if( receiver->sem_type->listType() && member=="count" ){
+		listCount=true;
+		sem_type=Type::int_type;
+		return this;
+	}
+	field=d_new FieldVarNode(receiver,member,"");
+	receiver=0;
+	field->semant(e);
+	sem_type=field->sem_type;
+	return this;
+}
+
+TNode *MemberPropertyNode::translate( Codegen *g ){
+	if( listCount ) return call("__bbListCount",receiver->translate(g));
+	return field->load(g);
 }
 
 ////////////////////

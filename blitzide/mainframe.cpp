@@ -486,7 +486,6 @@ void MainFrame::OnSize( UINT type,int sw,int sh ){
 	}
 
 	tabber.MoveWindow( x,y,w,h );
-	if(nuklearSurface) ResizeNuklearSurface(nuklearSurface,r.Width(),r.Height());
 	syncNuklearPane();
 }
 

@@ -101,7 +101,7 @@ void VarDeclNode::translate( Codegen *g ){
 #ifdef _WIN64
 		if( sem_type && (sem_type==Type::string_type || sem_type==Type::null_type ||
 			sem_type==Type::native_pointer_type ||
-			sem_type->structType() || sem_type->vectorType()) ){
+			sem_type->structType() || sem_type->vectorType() || sem_type->listType()) ){
 			g->align_data( 8 );
 			g->p_data( "0","_v"+ident );
 		}else if( sem_type==Type::int_type ){
@@ -162,7 +162,7 @@ void FuncDeclNode::translate( Codegen *g ){
 		Type *type=sem_type->params->decls[p]->type;
 		if( type==Type::float_type ) parameterKinds.push_back( TVK_FLOAT32 );
 		else if( type==Type::string_type || type==Type::null_type || type==Type::native_pointer_type ||
-			type->structType() || type->vectorType() ) parameterKinds.push_back( TVK_POINTER );
+			type->structType() || type->vectorType() || type->listType() ) parameterKinds.push_back( TVK_POINTER );
 		else parameterKinds.push_back( TVK_INT32 );
 	}
 
@@ -171,7 +171,7 @@ void FuncDeclNode::translate( Codegen *g ){
 	if( sem_type->returnType==Type::float_type ) returnKind=TVK_FLOAT32;
 	else if( sem_type->returnType==Type::string_type || sem_type->returnType==Type::null_type ||
 		sem_type->returnType==Type::native_pointer_type ||
-		sem_type->returnType->structType() || sem_type->returnType->vectorType() ) returnKind=TVK_POINTER;
+		sem_type->returnType->structType() || sem_type->returnType->vectorType() || sem_type->returnType->listType() ) returnKind=TVK_POINTER;
 	g->enter( "_f"+ident,size,parameterKinds,returnKind );
 
 	//initialize locals

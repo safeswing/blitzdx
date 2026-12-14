@@ -49,7 +49,7 @@ static struct inferred_type_impl : public Type{
 
 bool StructType::canCastTo( Type *t ){
 	return t==this || t==Type::null_type ||
-		(this==Type::null_type && (t->structType() || t==Type::native_pointer_type));
+		(this==Type::null_type && (t->structType() || t->listType() || t==Type::native_pointer_type));
 }
 
 bool VectorType::canCastTo( Type *t ){
@@ -63,6 +63,10 @@ bool VectorType::canCastTo( Type *t ){
 		return true;
 	}
 	return false;
+}
+
+bool ListType::canCastTo( Type *t ){
+	return t==this || t==Type::null_type;
 }
 
 static StructType n( "Null" );

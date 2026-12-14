@@ -425,6 +425,65 @@ void ForEachNode::translate( Codegen *g ){
 	g->label( sem_brk );
 }
 
+void ListForEachNode::semant( Environ *e ){
+	listExpr=listExpr->semant(e);
+	ListType *list=listExpr->sem_type->listType();
+	if( !list ) ex("'For Each ... In' requires a List<T>");
+	Type *element=list->elementType;
+	if( IdentVarNode *ident=dynamic_cast<IdentVarNode*>(var) ){
+		Decl *decl=e->decls->findDecl(ident->ident);
+		if( decl ){
+			if( decl->type!=element ) ex("For Each variable type does not match List<T>");
+		}else{
+			decl=e->decls->insertDecl(ident->ident,element,DECL_LOCAL);
+		}
+		ident->sem_decl=decl;
+		ident->sem_type=element;
+		var->sem_type=element;
+		if( ident->tag.size() ){
+			Type *tag=tagType(ident->tag,e);
+			if( tag && tag!=element ) ex("For Each variable type does not match List<T>");
+		}
+	}else{
+		var->semant(e);
+		if( var->sem_type!=element ) ex("For Each variable type does not match List<T>");
+	}
+	listTempDecl=e->decls->insertDecl(genLabel(),listExpr->sem_type,DECL_LOCAL);
+	indexTempDecl=e->decls->insertDecl(genLabel(),Type::int_type,DECL_LOCAL);
+	string brk=e->setBreak(sem_brk=genLabel());
+	stmts->semant(e);
+	e->setBreak(brk);
+}
+
+void ListForEachNode::translate( Codegen *g ){
+	DeclVarNode listTemp(listTempDecl),indexTemp(indexTempDecl);
+	g->code(listTemp.store(g,listExpr->translate(g)));
+	g->code(indexTemp.store(g,iconst(0)));
+	string loop=genLabel();
+	g->label(loop);
+	TNode *condition=compare('<',indexTemp.load(g),call("__bbListCount",listTemp.load(g)),Type::int_type);
+	g->code(jumpf(condition,sem_brk));
+	TNode *address=call("__bbListAt",listTemp.load(g),indexTemp.load(g));
+	address->valueKind=TVK_POINTER;
+	Type *element=listExpr->sem_type->listType()->elementType;
+	TNode *value;
+	if( element==Type::string_type ){
+		value=call("__bbStrLoad",address);
+		value->valueKind=TVK_POINTER;
+	}else{
+		value=mem(address);
+		if( element==Type::float_type ) value->valueKind=TVK_FLOAT32;
+		else if( element->structType() ) value->valueKind=TVK_POINTER;
+		else value->valueKind=TVK_INT32;
+	}
+	g->code(var->store(g,value));
+	stmts->translate(g);
+	debug(nextPos,g);
+	g->code(indexTemp.store(g,d_new TNode(IR_ADD,indexTemp.load(g),iconst(1))));
+	g->code(jump(loop));
+	g->label(sem_brk);
+}
+
 ////////////////////////////
 // Return from a function //
 ////////////////////////////

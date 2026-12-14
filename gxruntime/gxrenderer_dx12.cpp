@@ -48,6 +48,8 @@ const UINT GX_DX12_POSTFX_DESCRIPTOR_BASE = GX_DX12_TRANSIENT_DESCRIPTOR_BASE +
     GX_DX12_FRAME_COUNT * GX_DX12_TRANSIENT_DESCRIPTORS_PER_FRAME;
 const UINT GX_DX12_SRV_DESCRIPTOR_COUNT = GX_DX12_POSTFX_DESCRIPTOR_BASE +
     GX_DX12_FRAME_COUNT * 7 + 2;
+const UINT GX_DX12_SHADOW_DESCRIPTOR_INDEX = GX_DX12_POSTFX_DESCRIPTOR_BASE +
+    GX_DX12_FRAME_COUNT * 7 + 1;
 
 struct gxDX12MeshVertex{
     FLOAT position[3];
@@ -86,9 +88,28 @@ struct gxDX12DrawConstants{
     FLOAT textureMatrices[8][16]; // row-major UV transforms
     FLOAT viewToWorld[16];       // cube-map direction conversion
     gxDX12LightConstants lights[8];
+    FLOAT shadowViewProjection[3][16];
+    FLOAT shadowCascadeSplits[4]; // view depth split 0..2, primary directional light index
+    FLOAT shadowParameters[4];   // strength, depth bias, PCF radius, inverse map size
 };
 static_assert(sizeof(gxDX12LightConstants)==24*sizeof(FLOAT), "DX12 light constant layout changed");
-static_assert(sizeof(gxDX12DrawConstants)==444*sizeof(FLOAT), "DX12 draw constant-buffer layout changed");
+static_assert(sizeof(gxDX12DrawConstants)==500*sizeof(FLOAT), "DX12 draw constant-buffer layout changed");
+
+struct gxDX12QueuedDraw{
+    const gxMesh *mesh;
+    int firstVertex,vertexCount,firstTriangle,triangleCount;
+    FLOAT world[4][4],view[4][4],projection[4][4];
+    FLOAT ambient[3],material[4],shininess,roughness,metallic;
+    gxDX12Light lights[8];
+    UINT lightCount;
+    FLOAT fogColor[3],fogStart,fogEnd,fogDensity;
+    int fogMode,textureStageCount,renderFeatures,blendMode,depthMode;
+    bool alphaTest;
+    FLOAT alphaReference;
+    gxDX12TextureStage textureStages[8];
+    D3D12_VIEWPORT viewport;
+    D3D12_RECT scissor;
+};
 
 const char gxDX12MeshShader[] =
     "Texture2D gTexture0 : register(t0); Texture2D gTexture1 : register(t1);\n"
@@ -99,6 +120,7 @@ const char gxDX12MeshShader[] =
     "TextureCube gCube2 : register(t10); TextureCube gCube3 : register(t11);\n"
     "TextureCube gCube4 : register(t12); TextureCube gCube5 : register(t13);\n"
     "TextureCube gCube6 : register(t14); TextureCube gCube7 : register(t15);\n"
+    "Texture2DArray<float> gShadowMaps : register(t16);\n"
     "struct LightData { float4 positionType; float4 directionRange; float4 diffuseColor; float4 specularColor; float4 attenuation; float4 spotCones; };\n"
     "SamplerState gSampler0 : register(s0); SamplerState gSampler1 : register(s1);\n"
     "SamplerState gSampler2 : register(s2); SamplerState gSampler3 : register(s3);\n"
@@ -126,6 +148,7 @@ const char gxDX12MeshShader[] =
     " row_major float4x4 gTextureMatrices[8];\n"
     " row_major float4x4 gViewToWorld;\n"
     " LightData gLights[8];\n"
+    " row_major float4x4 gShadowViewProjection[3]; float4 gShadowCascadeSplits; float4 gShadowParameters;\n"
     "};\n"
     "struct VSInput { float3 position : POSITION; float4 color : COLOR; float3 normal : NORMAL; float2 texcoord0 : TEXCOORD0; float2 texcoord1 : TEXCOORD1; };\n"
     "struct PSInput { float4 position : SV_POSITION; float4 color : COLOR; float3 normal : NORMAL; float2 texcoord0 : TEXCOORD0; float2 texcoord1 : TEXCOORD1; float3 viewPosition : TEXCOORD2; };\n"
@@ -207,6 +230,20 @@ const char gxDX12MeshShader[] =
     " else { currentColor.rgb*=texel.rgb; currentColor.a*=texel.a; }\n"
     " return currentColor;\n"
     "}\n"
+    "float sampleDirectionalShadow(PSInput input) {\n"
+    " if(gShadowParameters.x<=0.0001f || gShadowCascadeSplits.w<0.0f) return 1.0f;\n"
+    " float depth=abs(input.viewPosition.z); if(depth>gShadowCascadeSplits.z) return 1.0f;\n"
+    " int cascade=(depth<=gShadowCascadeSplits.x)?0:((depth<=gShadowCascadeSplits.y)?1:2);\n"
+    " float3 worldPosition=mul(float4(input.viewPosition,1.0f),gViewToWorld).xyz;\n"
+    " float4 shadowPosition=mul(float4(worldPosition,1.0f),gShadowViewProjection[cascade]);\n"
+    " if(shadowPosition.w<=0.00001f) return 1.0f; float3 projected=shadowPosition.xyz/shadowPosition.w;\n"
+    " float2 uv=float2(projected.x*0.5f+0.5f,0.5f-projected.y*0.5f);\n"
+    " if(any(uv<0.0f) || any(uv>1.0f) || projected.z<0.0f || projected.z>1.0f) return 1.0f;\n"
+    " uv*=1024.0f*gShadowParameters.w;\n"
+    " float radius=max(gShadowParameters.z,0.0f)*gShadowParameters.w; float compareDepth=projected.z-gShadowParameters.y;\n"
+    " float visibility=0.0f; [unroll] for(int y=-1;y<=1;++y) [unroll] for(int x=-1;x<=1;++x)\n"
+    "  visibility+=(compareDepth<=gShadowMaps.SampleLevel(gSampler3,float3(uv+float2(x,y)*radius,cascade),0))?1.0f:0.0f;\n"
+    " return lerp(1.0f,visibility/9.0f,saturate(gShadowParameters.x)); }\n"
     "struct PSOutput { float4 color : SV_TARGET0; float2 material : SV_TARGET1; };\n"
     "PSOutput PSMain(PSInput input) {\n"
     " int featureFlags=(int)gRenderFeatures.x;\n"
@@ -248,12 +285,13 @@ const char gxDX12MeshShader[] =
     "     attenuation*=pow(cone,max(gLights[i].attenuation.w,0.0001f));\n"
     "    }\n"
     "   }\n"
-    "   float diffuseAmount=saturate(dot(n,toLight));\n"
+    "   float shadowVisibility=(i==(int)gShadowCascadeSplits.w && lightType<0.5f)?sampleDirectionalShadow(input):1.0f;\n"
+    "   float diffuseAmount=saturate(dot(n,toLight))*shadowVisibility;\n"
     "   litColor+=baseColor.rgb*gLights[i].diffuseColor.rgb*diffuseAmount*attenuation;\n"
     "   if(gMaterialParameters.x>0.0f && diffuseAmount>0.0f) {\n"
     "    float3 halfVector=normalize(toLight+viewDirection);\n"
     "    float specularAmount=pow(saturate(dot(n,halfVector)),max(gMaterialParameters.y,1.0f));\n"
-    "    litColor+=gLights[i].specularColor.rgb*specularAmount*gMaterialParameters.x*attenuation;\n"
+    "    litColor+=gLights[i].specularColor.rgb*specularAmount*gMaterialParameters.x*attenuation*shadowVisibility;\n"
     "   }\n"
     "  }\n"
     "  if((featureFlags&32768)!=0) litColor+=baseColor.rgb;\n"
@@ -269,7 +307,18 @@ const char gxDX12MeshShader[] =
     " PSOutput output; output.color=float4(litColor,baseColor.a);\n"
     " output.material=(baseColor.a>=0.999f)?float2(saturate(gMaterialParameters.z),saturate(gMaterialParameters.w)):float2(1.0f,0.0f);\n"
     " return output;\n"
-    "}\n";
+    "}\n"
+    "PSInput VSShadow(VSInput input) { PSInput output; output.position=mul(float4(input.position,1.0f),gWorldViewProjection);\n"
+    " output.viewPosition=mul(float4(input.position,1.0f),gWorldView).xyz; output.color=input.color;\n"
+    " output.normal=normalize(mul(input.normal,gNormalMatrix)); output.texcoord0=input.texcoord0; output.texcoord1=input.texcoord1; return output; }\n"
+    "void PSShadow(PSInput input) { int flags=(int)gRenderFeatures.x; float4 vertexColor=input.color;\n"
+    " if((flags&2)==0) vertexColor.rgb=1.0f; if((flags&32)==0) vertexColor.a=1.0f;\n"
+    " float4 baseColor=float4(vertexColor.rgb*gMaterialColor.rgb,vertexColor.a*gMaterialColor.a);\n"
+    " float3 normal=normalize(input.normal); float3 viewDirection=normalize(-input.viewPosition);\n"
+    " int stageCount=(int)gRenderOptions.z; [loop] for(int stage=0;stage<stageCount && stage<8;++stage)\n"
+    "  baseColor=applyTextureStage(baseColor,stage,input,normal,viewDirection);\n"
+    " if(gRenderOptions.x>0.5f) clip(baseColor.a-gRenderOptions.y-0.000001f); }\n"
+    ;
 
 // Lightweight fullscreen post-processing shader. The scene and bloom images
 // remain in linear RGBA16F until the final composite to the SDR swapchain.
@@ -277,7 +326,7 @@ const char gxDX12PostFXShader[] =
     "Texture2D gScene : register(t0); Texture2D gBloom : register(t1); Texture2D gDirt : register(t2); Texture2D<float> gDepth : register(t3); Texture2D gOverlay : register(t4); Texture2D<float2> gMaterial : register(t5); TextureCube gSSRProbe : register(t6); Texture2D gSSRHistory : register(t7); Texture2D gSSRHistoryMeta : register(t8); Texture2D gGodRaysHistory : register(t9); Texture2D gGodRays : register(t10);\n"
     "SamplerState gLinearClamp : register(s0); SamplerState gPointClamp : register(s1);\n"
     "cbuffer PostFX : register(b0) {\n"
-    " float4 gHdr0; float4 gHdr1; float4 gHdrWhiteBalance; float4 gHdrTint;\n"
+    " float4 gHdr0; float4 gHdr1; float4 gHdr2; float4 gHdrWhiteBalance; float4 gHdrTint;\n"
     " float4 gBloom0; float4 gBloomTintClamp; float4 gBloomExtra;\n"
     " float4 gVignette0; float4 gVignette1; float4 gVignetteColor;\n"
     " float4 gCA0; float4 gCA1; float4 gCA2; float4 gFXAA; float4 gScreen;\n"
@@ -423,7 +472,7 @@ const char gxDX12PostFXShader[] =
     " float3 rayDirection=normalize(reflect(incident,normal));\n"
     " // Rays toward the camera are traced too; the near-plane check ends the ray safely.\n"
     " float thickness=max(gSSR1.z,0.001f),maxDistance=max(gSSR0.z,0.1f);\n"
-    " float rayBias=max(0.035f,position.z*0.0008f); float3 rayOrigin=position+normal*rayBias;\n"
+    " float rayBias=max(gSSR3.z,position.z*gSSR3.z*0.02f); float3 rayOrigin=position+normal*rayBias;\n"
     " float3 rayEnd=rayOrigin+rayDirection*maxDistance; float2 endUV=projectViewPosition(rayEnd);\n"
     " float2 pixelDelta=(endUV-uv)*float2(gScreen.w,gScreen.w/max(gScreen.z,0.0001f));\n"
     " int userSteps=clamp((int)gSSR1.x,4,96); int adaptiveSteps=(int)ceil(length(pixelDelta)*0.9f);\n"
@@ -526,12 +575,15 @@ const char gxDX12PostFXShader[] =
     " float2 radialPixels=centered*float2(gScreen.w,gScreen.w/max(gScreen.z,0.0001f));\n"
     " float2 caDir=(gCA1.x<0.5f)?normalize(radialPixels+float2(0.000001f,0.000001f)):float2(cos(gCA0.w),sin(gCA0.w));\n"
     " float2 caOffset=caDir*caStrength*gScreen.xy; int taps=clamp((int)gCA1.y,1,8);\n"
-    " float3 color; float4 ssrHistory=float4(0.0f,0.0f,0.0f,-1.0f); float4 ssrMetadata=0.0f;\n"
+    " float3 sourceColor=gScene.Sample(gLinearClamp,uv).rgb; float3 color; float4 ssrHistory=float4(0.0f,0.0f,0.0f,-1.0f); float4 ssrMetadata=0.0f;\n"
     " if(caStrength>0.0001f) { float3 accum=0.0f; [unroll] for(int i=0;i<8;++i) { if(i<taps) { float t=(float)(i+1)/taps;\n"
     "  float2 ur=saturate(uv+caOffset*gCA1.z*t); float2 ug=saturate(uv+caOffset*gCA1.w*t); float2 ub=saturate(uv-caOffset*gCA2.x*t);\n"
     "  float3 cr=gScene.Sample(gLinearClamp,ur).rgb; float3 cg=gScene.Sample(gLinearClamp,ug).rgb; float3 cb=gScene.Sample(gLinearClamp,ub).rgb;\n"
-    "  accum+=float3(cr.r,cg.g,cb.b); } } color=accum/(float)taps; }\n"
-    " else color=gScene.Sample(gLinearClamp,uv).rgb;\n"
+    "  accum+=float3(cr.r,cg.g,cb.b); } } float3 shifted=accum/(float)taps;\n"
+    "  float2 extent=abs(caOffset)*float2(max(gCA1.z,gCA1.w),gCA2.x); float2 edge=min(uv,1.0f-uv);\n"
+    "  float edgeFade=min(saturate(edge.x/max(extent.x,0.000001f)),saturate(edge.y/max(extent.y,0.000001f)));\n"
+    "  color=lerp(sourceColor,shifted,edgeFade); }\n"
+    " else color=sourceColor;\n"
     " color=applySSR(uv,color,ssrHistory,ssrMetadata);\n"
     " color=applyMotionBlur(uv,color);\n"
     " color=applyDOF(uv,color);\n"
@@ -545,7 +597,8 @@ const char gxDX12PostFXShader[] =
     "   gGodRays.Sample(gLinearClamp,saturate(uv+float2(0,haloStep.y))).rgb+gGodRays.Sample(gLinearClamp,saturate(uv-float2(0,haloStep.y))).rgb)*0.25f;\n"
     "  color+=rays+rayHalo*(0.16f+gBloom0.x*0.08f); }\n"
     " if(gHdr0.x>0.0001f) { color=max(color,0.0f)*gHdr0.x; color=(color-gHdr0.z)*gHdr0.y+gHdr0.z;\n"
-    "  color=acesToneMap(max(color,0.0f)); float3 whiteMapped=acesToneMap(float3(gHdr0.w,gHdr0.w,gHdr0.w)); float white=max(whiteMapped.r,0.0001f); color=saturate(color/white);\n"
+    "  if(gHdr2.x>0.5f) { color=acesToneMap(max(color,0.0f)); float3 whiteMapped=acesToneMap(float3(gHdr0.w,gHdr0.w,gHdr0.w)); float white=max(whiteMapped.r,0.0001f); color=saturate(color/white); }\n"
+    "  else color=color/(1.0f+max(color,0.0f));\n"
     "  color=lerp(color,color/(1.0f+max(color-0.5f,0.0f)*gHdr1.x),saturate(gHdr1.x));\n"
     "  color=lerp(color,pow(saturate(color),1.0f+max(gHdr1.y,0.0f)),saturate(gHdr1.y));\n"
     "  color*=gHdrWhiteBalance.rgb*gHdrTint.rgb; float lum=luminance(color);\n"
@@ -553,6 +606,7 @@ const char gxDX12PostFXShader[] =
     "  color=lerp(lum.xxx,color,saturation); }\n"
     " if(gVignette0.x>0.0001f) { float2 vp=uv-gVignette1.xy; vp.x*=lerp(1.0f,gScreen.z,saturate(gVignette0.w));\n"
     "  float edge=smoothstep(gVignette0.y,gVignette0.y+max(gVignette0.z,0.0001f),length(vp));\n"
+    "  edge=pow(saturate(edge),max(gVignette1.w,0.1f));\n"
     "  float amount=saturate(gVignette0.x*edge); color=lerp(color,gVignetteColor.rgb,amount);\n"
     "  float lum=luminance(color); color=lerp(color,lum.xxx,saturate(gVignette1.z*edge)); }\n"
     " float4 overlay=gOverlay.Sample(gLinearClamp,uv); if(overlay.a>0.0001f) color=color*(1.0f-saturate(overlay.a))+overlay.rgb;\n"
@@ -561,6 +615,7 @@ const char gxDX12PostFXShader[] =
 struct gxDX12PostFXConstants{
     FLOAT hdr0[4];             // exposure, contrast, pivot, white point
     FLOAT hdr1[4];             // shoulder, toe, saturation, vibrance
+    FLOAT hdr2[4];             // ACES filmic enable
     FLOAT hdrWhiteBalance[4];  // RGB multipliers
     FLOAT hdrTint[4];          // RGB tint multipliers
     FLOAT bloom0[4];           // intensity, threshold, soft knee, radius
@@ -594,7 +649,7 @@ struct gxDX12PostFXConstants{
     FLOAT godRays2[4];         // resolution scale, sample count, source valid, history valid
     FLOAT godRays3[4];         // history blend, manual source, quality preset, reserved
 };
-static_assert(sizeof(gxDX12PostFXConstants)==34*4*sizeof(FLOAT), "DX12 post-FX constant layout changed");
+static_assert(sizeof(gxDX12PostFXConstants)==35*4*sizeof(FLOAT), "DX12 post-FX constant layout changed");
 
 static unsigned short gxDX12FloatToHalf(float value){
     union{ float f; unsigned int u; } bits;
@@ -657,6 +712,29 @@ void gxDX12MatrixMultiply(const FLOAT left[4][4], const FLOAT right[4][4], FLOAT
         }
     }
     memcpy(output, result, sizeof(result));
+}
+
+bool gxDX12InvertMatrix(const FLOAT input[4][4],FLOAT output[4][4]){
+    FLOAT augmented[4][8];
+    for(int row=0;row<4;++row){
+        for(int column=0;column<4;++column) augmented[row][column]=input[row][column];
+        for(int column=0;column<4;++column) augmented[row][column+4]=(row==column)?1.0f:0.0f;
+    }
+    for(int column=0;column<4;++column){
+        int pivot=column;
+        for(int row=column+1;row<4;++row)
+            if(fabsf(augmented[row][column])>fabsf(augmented[pivot][column])) pivot=row;
+        if(fabsf(augmented[pivot][column])<1.0e-8f) return false;
+        if(pivot!=column) for(int k=0;k<8;++k){ FLOAT value=augmented[pivot][k]; augmented[pivot][k]=augmented[column][k]; augmented[column][k]=value; }
+        const FLOAT inversePivot=1.0f/augmented[column][column];
+        for(int k=0;k<8;++k) augmented[column][k]*=inversePivot;
+        for(int row=0;row<4;++row) if(row!=column){
+            const FLOAT factor=augmented[row][column];
+            for(int k=0;k<8;++k) augmented[row][k]-=factor*augmented[column][k];
+        }
+    }
+    for(int row=0;row<4;++row) for(int column=0;column<4;++column) output[row][column]=augmented[row][column+4];
+    return true;
 }
 
 void gxDX12BuildNormalMatrix(const FLOAT world[4][4],FLOAT output[12]){
@@ -893,6 +971,17 @@ struct gxRendererDX12Impl{
     bool alphaTestEnabled;
     FLOAT alphaReference;
     int activeDepthMode;
+    std::vector<gxDX12QueuedDraw> queuedSceneDraws;
+    bool shadowPassActive;
+    UINT shadowCascadeIndex;
+    bool shadowEnabled;
+    FLOAT shadowStrength,shadowDistance,shadowCascadeLambda,shadowBias,shadowPCFRadius;
+    UINT shadowResolution;
+    ComPtr<ID3D12Resource> shadowMap;
+    ComPtr<ID3D12PipelineState> shadowPipelineState;
+    D3D12_RESOURCE_STATES shadowMapState;
+    FLOAT shadowViewProjection[3][4][4];
+    FLOAT shadowCascadeSplits[4];
     UINT srvDescriptorSize;
     UINT nextTextureDescriptor;
     UINT transientTextureDescriptorCursor[GX_DX12_FRAME_COUNT];
@@ -1024,6 +1113,9 @@ struct gxRendererDX12Impl{
         fogStart(1.0f),fogEnd(1000.0f),fogDensity(1.0f),fogMode(0),
         activeTextureStageCount(0),activeRenderFeatures(0),
         activeBlendMode(0),alphaTestEnabled(false),alphaReference(0.5f),activeDepthMode(0),
+        shadowPassActive(false),shadowCascadeIndex(0),shadowEnabled(false),shadowStrength(1.0f),shadowDistance(250.0f),
+        shadowCascadeLambda(0.65f),shadowBias(0.0015f),shadowPCFRadius(1.0f),shadowResolution(1024),
+        shadowMapState(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),
         srvDescriptorSize(0),nextTextureDescriptor(2),postFXEnabled(false),ssrMaterialWriteActive(false),postFXDirtTexture(0),
         dsvDescriptorSize(0),animationStartMilliseconds(0){
         profilerReadbackMapped=0;
@@ -1045,11 +1137,13 @@ struct gxRendererDX12Impl{
         QueryPerformanceFrequency(&profilerQpcFrequency);
         postFXSettings.hdr0[0]=0.0f; postFXSettings.hdr0[1]=1.0f; postFXSettings.hdr0[2]=0.18f; postFXSettings.hdr0[3]=4.0f;
         postFXSettings.hdr1[0]=0.5f; postFXSettings.hdr1[1]=0.2f; postFXSettings.hdr1[2]=1.0f; postFXSettings.hdr1[3]=0.0f;
+        postFXSettings.hdr2[0]=1.0f;
         for(int i=0;i<3;++i){ postFXSettings.hdrWhiteBalance[i]=1.0f; postFXSettings.hdrTint[i]=1.0f; postFXSettings.bloomTintClamp[i]=1.0f; }
         postFXSettings.bloom0[0]=0.0f; postFXSettings.bloom0[1]=1.0f; postFXSettings.bloom0[2]=0.5f; postFXSettings.bloom0[3]=1.0f;
         postFXSettings.bloomTintClamp[3]=10.0f;
         postFXSettings.vignette0[0]=0.0f; postFXSettings.vignette0[1]=0.75f; postFXSettings.vignette0[2]=0.5f; postFXSettings.vignette0[3]=1.0f;
         postFXSettings.vignette1[0]=0.5f; postFXSettings.vignette1[1]=0.5f;
+        postFXSettings.vignette1[3]=1.0f;
         postFXSettings.chromatic0[0]=0.0f; postFXSettings.chromatic0[1]=0.2f; postFXSettings.chromatic0[2]=2.0f;
         postFXSettings.chromatic1[0]=0.0f; postFXSettings.chromatic1[1]=1.0f; postFXSettings.chromatic1[2]=1.0f; postFXSettings.chromatic1[3]=0.0f;
         postFXSettings.chromatic2[0]=1.0f;
@@ -1065,7 +1159,7 @@ struct gxRendererDX12Impl{
         postFXSettings.ssr0[0]=0.0f; postFXSettings.ssr0[1]=1.0f; postFXSettings.ssr0[2]=50.0f; postFXSettings.ssr0[3]=0.65f;
         postFXSettings.ssr1[0]=32.0f; postFXSettings.ssr1[1]=8.0f; postFXSettings.ssr1[2]=0.25f; postFXSettings.ssr1[3]=0.15f;
         postFXSettings.ssr2[0]=0.5f; postFXSettings.ssr2[1]=1.0f; postFXSettings.ssr2[2]=1.0f;
-        postFXSettings.ssr3[0]=0.0f; postFXSettings.ssr3[1]=0.82f; postFXSSRProbeTexture=0;
+        postFXSettings.ssr3[0]=0.0f; postFXSettings.ssr3[1]=0.82f; postFXSettings.ssr3[2]=0.035f; postFXSSRProbeTexture=0;
         postFXSettings.godRays0[0]=0.0f; postFXSettings.godRays0[1]=0.75f;
         postFXSettings.godRays0[2]=0.30f; postFXSettings.godRays0[3]=0.85f;
         postFXSettings.godRays1[0]=0.95f; postFXSettings.godRays1[1]=0.25f;
@@ -1095,6 +1189,8 @@ struct gxRendererDX12Impl{
         memset(&savedOverlayScissor,0,sizeof(savedOverlayScissor));
         memset(&meshVertexBufferView, 0, sizeof(meshVertexBufferView));
         memset(&meshIndexBufferView, 0, sizeof(meshIndexBufferView));
+        memset(shadowViewProjection,0,sizeof(shadowViewProjection));
+        memset(shadowCascadeSplits,0,sizeof(shadowCascadeSplits));
         ambientColor[0]=ambientColor[1]=ambientColor[2]=0.5f;
         materialColor[0]=materialColor[1]=materialColor[2]=materialColor[3]=1.0f;
         memset(lights,0,sizeof(lights));
@@ -2684,7 +2780,8 @@ struct gxRendererDX12Impl{
         if(!dsvHeap){
             D3D12_DESCRIPTOR_HEAP_DESC heapDesc;
             memset(&heapDesc, 0, sizeof(heapDesc));
-            heapDesc.NumDescriptors = 1;
+            // Slot 0 is the display depth view; slots 1..3 hold the cascade maps.
+            heapDesc.NumDescriptors = 4;
             heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
             HRESULT result = device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&dsvHeap));
             if(FAILED(result)){
@@ -2741,6 +2838,114 @@ struct gxRendererDX12Impl{
         return true;
     }
 
+    bool createShadowResources(){
+        if(!device || !srvHeap || !dsvHeap || !meshRootSignature) return false;
+        const UINT mapSize=1024;
+        D3D12_HEAP_PROPERTIES heap;
+        memset(&heap,0,sizeof(heap));
+        heap.Type=D3D12_HEAP_TYPE_DEFAULT;
+        heap.CreationNodeMask=1;
+        heap.VisibleNodeMask=1;
+        D3D12_RESOURCE_DESC desc;
+        memset(&desc,0,sizeof(desc));
+        desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        desc.Width=mapSize;
+        desc.Height=mapSize;
+        desc.DepthOrArraySize=3;
+        desc.MipLevels=1;
+        desc.Format=DXGI_FORMAT_R32_TYPELESS;
+        desc.SampleDesc.Count=1;
+        desc.Layout=D3D12_TEXTURE_LAYOUT_UNKNOWN;
+        desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+        D3D12_CLEAR_VALUE clear;
+        memset(&clear,0,sizeof(clear));
+        clear.Format=DXGI_FORMAT_D32_FLOAT;
+        clear.DepthStencil.Depth=1.0f;
+        HRESULT hr=device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,&clear,IID_PPV_ARGS(&shadowMap));
+        if(FAILED(hr)){ setError("Creating the cascaded directional shadow map",hr); return false; }
+        for(UINT cascade=0;cascade<3;++cascade){
+            D3D12_DEPTH_STENCIL_VIEW_DESC dsv;
+            memset(&dsv,0,sizeof(dsv));
+            dsv.Format=DXGI_FORMAT_D32_FLOAT;
+            dsv.ViewDimension=D3D12_DSV_DIMENSION_TEXTURE2DARRAY;
+            dsv.Texture2DArray.MipSlice=0;
+            dsv.Texture2DArray.FirstArraySlice=cascade;
+            dsv.Texture2DArray.ArraySize=1;
+            D3D12_CPU_DESCRIPTOR_HANDLE handle=dsvHeap->GetCPUDescriptorHandleForHeapStart();
+            handle.ptr+=(SIZE_T)(cascade+1u)*(SIZE_T)dsvDescriptorSize;
+            device->CreateDepthStencilView(shadowMap.Get(),&dsv,handle);
+        }
+        D3D12_SHADER_RESOURCE_VIEW_DESC srv;
+        memset(&srv,0,sizeof(srv));
+        srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        srv.Format=DXGI_FORMAT_R32_FLOAT;
+        srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+        srv.Texture2DArray.MostDetailedMip=0;
+        srv.Texture2DArray.MipLevels=1;
+        srv.Texture2DArray.FirstArraySlice=0;
+        srv.Texture2DArray.ArraySize=3;
+        srv.Texture2DArray.PlaneSlice=0;
+        srv.Texture2DArray.ResourceMinLODClamp=0.0f;
+        D3D12_CPU_DESCRIPTOR_HANDLE srvHandle=srvHeap->GetCPUDescriptorHandleForHeapStart();
+        srvHandle.ptr+=(SIZE_T)GX_DX12_SHADOW_DESCRIPTOR_INDEX*(SIZE_T)srvDescriptorSize;
+        device->CreateShaderResourceView(shadowMap.Get(),&srv,srvHandle);
+
+        ComPtr<ID3DBlob> vertexShader,pixelShader,errors;
+        hr=D3DCompile(gxDX12MeshShader,sizeof(gxDX12MeshShader)-1,"BlitzDX_Shadow.hlsl",
+            0,0,"VSShadow","vs_5_0",D3DCOMPILE_ENABLE_STRICTNESS,0,&vertexShader,&errors);
+        if(FAILED(hr)){
+            if(errors && errors->GetBufferPointer()){
+                lastError="Compiling the directional shadow vertex shader failed: ";
+                lastError.append((const char*)errors->GetBufferPointer(),errors->GetBufferSize());
+            }else setError("Compiling the directional shadow vertex shader",hr);
+            return false;
+        }
+        errors.Reset();
+        hr=D3DCompile(gxDX12MeshShader,sizeof(gxDX12MeshShader)-1,"BlitzDX_Shadow.hlsl",
+            0,0,"PSShadow","ps_5_0",D3DCOMPILE_ENABLE_STRICTNESS,0,&pixelShader,&errors);
+        if(FAILED(hr)){
+            if(errors && errors->GetBufferPointer()){
+                lastError="Compiling the directional shadow pixel shader failed: ";
+                lastError.append((const char*)errors->GetBufferPointer(),errors->GetBufferSize());
+            }else setError("Compiling the directional shadow pixel shader",hr);
+            return false;
+        }
+        D3D12_INPUT_ELEMENT_DESC input[5];
+        memset(input,0,sizeof(input));
+        input[0].SemanticName="POSITION"; input[0].Format=DXGI_FORMAT_R32G32B32_FLOAT; input[0].AlignedByteOffset=0;
+        input[1].SemanticName="COLOR"; input[1].Format=DXGI_FORMAT_R32G32B32A32_FLOAT; input[1].AlignedByteOffset=12;
+        input[2].SemanticName="NORMAL"; input[2].Format=DXGI_FORMAT_R32G32B32_FLOAT; input[2].AlignedByteOffset=28;
+        input[3].SemanticName="TEXCOORD"; input[3].Format=DXGI_FORMAT_R32G32_FLOAT; input[3].AlignedByteOffset=40;
+        input[4].SemanticName="TEXCOORD"; input[4].SemanticIndex=1; input[4].Format=DXGI_FORMAT_R32G32_FLOAT; input[4].AlignedByteOffset=48;
+        for(int i=0;i<5;++i) input[i].InputSlotClass=D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC pso;
+        memset(&pso,0,sizeof(pso));
+        pso.pRootSignature=meshRootSignature.Get();
+        pso.VS.pShaderBytecode=vertexShader->GetBufferPointer(); pso.VS.BytecodeLength=vertexShader->GetBufferSize();
+        pso.PS.pShaderBytecode=pixelShader->GetBufferPointer(); pso.PS.BytecodeLength=pixelShader->GetBufferSize();
+        pso.SampleMask=UINT_MAX;
+        pso.RasterizerState.FillMode=D3D12_FILL_MODE_SOLID;
+        pso.RasterizerState.CullMode=D3D12_CULL_MODE_BACK;
+        pso.RasterizerState.DepthBias=1000;
+        pso.RasterizerState.DepthBiasClamp=0.01f;
+        pso.RasterizerState.SlopeScaledDepthBias=1.5f;
+        pso.RasterizerState.DepthClipEnable=TRUE;
+        pso.DepthStencilState.DepthEnable=TRUE;
+        pso.DepthStencilState.DepthWriteMask=D3D12_DEPTH_WRITE_MASK_ALL;
+        pso.DepthStencilState.DepthFunc=D3D12_COMPARISON_FUNC_LESS_EQUAL;
+        pso.InputLayout.pInputElementDescs=input;
+        pso.InputLayout.NumElements=5;
+        pso.PrimitiveTopologyType=D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        pso.NumRenderTargets=0;
+        pso.DSVFormat=DXGI_FORMAT_D32_FLOAT;
+        pso.SampleDesc.Count=1;
+        hr=device->CreateGraphicsPipelineState(&pso,IID_PPV_ARGS(&shadowPipelineState));
+        if(FAILED(hr)){ setError("Creating the cascaded directional shadow pipeline state",hr); return false; }
+        shadowMapState=D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        return true;
+    }
+
     bool createDrawConstantsBuffer(const gxDX12DrawConstants &constants,ComPtr<ID3D12Resource> &output){
         if(!device) return false;
         const UINT64 byteWidth=((UINT64)sizeof(constants)+255ULL)&~255ULL;
@@ -2786,6 +2991,9 @@ struct gxRendererDX12Impl{
         graphicsBindingsInitialized=true;
         boundPipelineState=0;
         for(int stage=0;stage<8;++stage){ boundTexture2D[stage]=UINT_MAX; boundTextureCube[stage]=UINT_MAX; }
+        D3D12_GPU_DESCRIPTOR_HANDLE shadowHandle=srvHeap->GetGPUDescriptorHandleForHeapStart();
+        shadowHandle.ptr+=(UINT64)GX_DX12_SHADOW_DESCRIPTOR_INDEX*(UINT64)srvDescriptorSize;
+        commandList->SetGraphicsRootDescriptorTable(17,shadowHandle);
     }
 
     void bindTextureTables(const UINT *texture2D,const UINT *textureCube){
@@ -2820,7 +3028,9 @@ struct gxRendererDX12Impl{
     }
 
     bool createFrameUploadArenas(){
-        const UINT64 arenaBytes=16ULL*1024ULL*1024ULL;
+        // A three-cascade shadow pass replays opaque geometry three times,
+        // then records the color pass. Keep enough room for larger scenes.
+        const UINT64 arenaBytes=32ULL*1024ULL*1024ULL;
         for(UINT i=0;i<GX_DX12_FRAME_COUNT;++i){
             gxDX12FrameUploadArena &arena=frameUploadArenas[i];
             D3D12_HEAP_PROPERTIES heap;
@@ -2934,9 +3144,9 @@ struct gxRendererDX12Impl{
         nullCubeHandle.ptr+=srvDescriptorSize;
         device->CreateShaderResourceView(0,&nullCubeSrvDesc,nullCubeHandle);
 
-        D3D12_DESCRIPTOR_RANGE srvRanges[16];
+        D3D12_DESCRIPTOR_RANGE srvRanges[17];
         memset(srvRanges,0,sizeof(srvRanges));
-        D3D12_ROOT_PARAMETER rootParameters[17];
+        D3D12_ROOT_PARAMETER rootParameters[18];
         memset(rootParameters,0,sizeof(rootParameters));
         rootParameters[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_CBV;
         rootParameters[0].Descriptor.ShaderRegister=0;
@@ -2964,8 +3174,17 @@ struct gxRendererDX12Impl{
             rootParameters[2+stage*2].DescriptorTable.pDescriptorRanges=&srvRanges[cubeRange];
             rootParameters[2+stage*2].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
         }
+        srvRanges[16].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        srvRanges[16].NumDescriptors=1;
+        srvRanges[16].BaseShaderRegister=16;
+        srvRanges[16].RegisterSpace=0;
+        srvRanges[16].OffsetInDescriptorsFromTableStart=D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+        rootParameters[17].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        rootParameters[17].DescriptorTable.NumDescriptorRanges=1;
+        rootParameters[17].DescriptorTable.pDescriptorRanges=&srvRanges[16];
+        rootParameters[17].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
 
-        D3D12_STATIC_SAMPLER_DESC staticSamplers[16];
+        D3D12_STATIC_SAMPLER_DESC staticSamplers[17];
         memset(staticSamplers,0,sizeof(staticSamplers));
         for(UINT sampler=0;sampler<16;++sampler){
             const UINT filterGroup=sampler/4;
@@ -2989,7 +3208,7 @@ struct gxRendererDX12Impl{
 
         D3D12_ROOT_SIGNATURE_DESC rootSignatureDesc;
         memset(&rootSignatureDesc, 0, sizeof(rootSignatureDesc));
-        rootSignatureDesc.NumParameters = 17;
+        rootSignatureDesc.NumParameters = 18;
         rootSignatureDesc.pParameters = rootParameters;
         rootSignatureDesc.NumStaticSamplers=16;
         rootSignatureDesc.pStaticSamplers=staticSamplers;
@@ -3498,6 +3717,9 @@ struct gxRendererDX12Impl{
             commandList->SetGraphicsRootDescriptorTable(1+stage*2,null2D);
             commandList->SetGraphicsRootDescriptorTable(2+stage*2,nullCube);
         }
+        D3D12_GPU_DESCRIPTOR_HANDLE shadowHandle=srvHeap->GetGPUDescriptorHandleForHeapStart();
+        shadowHandle.ptr+=(UINT64)GX_DX12_SHADOW_DESCRIPTOR_INDEX*(UINT64)srvDescriptorSize;
+        commandList->SetGraphicsRootDescriptorTable(17,shadowHandle);
         commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         commandList->IASetVertexBuffers(0, 1, &meshVertexBufferView);
         commandList->IASetIndexBuffer(&meshIndexBufferView);
@@ -3572,6 +3794,8 @@ struct gxRendererDX12Impl{
         meshIndexBuffer.Reset();
         meshVertexBuffer.Reset();
         meshPipelineState.Reset();
+        shadowPipelineState.Reset();
+        shadowMap.Reset();
         postFXBloomPipelineState.Reset();
         postFXGodRaysPipelineState.Reset();
         postFXCompositePipelineState.Reset();
@@ -3589,6 +3813,8 @@ struct gxRendererDX12Impl{
         memset(&meshVertexBufferView, 0, sizeof(meshVertexBufferView));
         memset(&meshIndexBufferView, 0, sizeof(meshIndexBufferView));
         depthBuffer.Reset();
+        shadowMapState=D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        queuedSceneDraws.clear();
         dsvHeap.Reset();
         dsvDescriptorSize = 0;
         animationStartMilliseconds = 0;
@@ -3828,7 +4054,7 @@ bool gxRendererDX12::initialize(const gxRendererCreateInfo &createInfo){
         return false;
     }
 
-    if(!impl->createMeshPipeline() || !impl->createPostFXPipeline() ||
+    if(!impl->createMeshPipeline() || !impl->createShadowResources() || !impl->createPostFXPipeline() ||
        !impl->createPostFXResources() || !impl->createMeshBuffers()){
         shutdown();
         return false;
@@ -3971,6 +4197,8 @@ bool gxRendererDX12::beginFrame(){
     impl->overlayActive=false;
     impl->overlayPrepared=false;
     impl->cameraViewCaptured=false;
+    impl->queuedSceneDraws.clear();
+    impl->shadowPassActive=false;
     impl->godRaysSourceCaptured=false;
     if(impl->postFXSettings.godRays3[1]<0.5f) impl->postFXSettings.godRays2[2]=0.0f;
     impl->cameraMotionX=impl->cameraMotionY=impl->cameraZoomMotion=0.0f;
@@ -4078,6 +4306,7 @@ bool gxRendererDX12::beginFrame(){
 
 bool gxRendererDX12::endFrame(){
     if(!impl || !impl->initialized || !impl->frameOpen) return false;
+    if(!flushScene()) return false;
     // A selected offscreen camera target is returned to shader-resource state
     // before the HDR display image is post-processed and copied to the swapchain.
     if(impl->activeRenderTargetId && !endRenderTarget()) return false;
@@ -4622,6 +4851,25 @@ void gxRendererDX12::setPostFXParameter(int parameter,float a,float b,float c,fl
             impl->godRaysSourceCaptured=false;
         }
         break;
+    case 62:
+        p.hdr2[0]=(a>=0.5f)?1.0f:0.0f;
+        if(p.hdr2[0]>=0.5f && p.hdr0[0]<=0.0001f) p.hdr0[0]=1.0f;
+        break;
+    case 63:
+        impl->shadowEnabled=(a>=0.5f);
+        impl->shadowStrength=gxClampPostFXValue(b,0.0f,1.0f);
+        return;
+    case 64: impl->shadowDistance=gxClampPostFXValue(a,1.0f,10000.0f); return;
+    case 65: impl->shadowCascadeLambda=gxClampPostFXValue(a,0.0f,1.0f); return;
+    case 66:
+        impl->shadowPCFRadius=gxClampPostFXValue(a,0.25f,4.0f);
+        impl->shadowBias=gxClampPostFXValue(b,0.00001f,0.02f);
+        return;
+    case 67:
+        impl->shadowResolution=((int)a>=1024)?1024:(((int)a>=512)?512:256);
+        return;
+    case 68: p.ssr3[2]=gxClampPostFXValue(a,0.0001f,0.25f); break;
+    case 69: p.vignette1[3]=gxClampPostFXValue(a,0.1f,5.0f); break;
     default: return;
     }
     impl->postFXEnabled=true;
@@ -4713,6 +4961,7 @@ void gxRendererDX12::setDepthMode(int depthMode){
 
 void gxRendererDX12::clear(float red,float green,float blue,float alpha,bool clearColor,bool clearDepth){
     if(!impl || !impl->frameOpen || !impl->commandList) return;
+    if(!impl->queuedSceneDraws.empty() && !flushScene()) return;
     if(!impl->activeRenderTargetId && !impl->activateSceneAfterOverlay()) return;
     if(clearColor){
         const FLOAT color[4]={red,green,blue,alpha};
@@ -4736,8 +4985,46 @@ bool gxRendererDX12::drawMesh(const gxMesh &mesh,int firstVertex,int vertexCount
         if(impl) impl->lastError="DX12 mesh drawing requires an active frame and valid transform matrices.";
         return false;
     }
+    if(!impl->activeRenderTargetId && !impl->activateSceneAfterOverlay()) return false;
+    gxDX12QueuedDraw draw;
+    memset(&draw,0,sizeof(draw));
+    draw.mesh=&mesh;
+    draw.firstVertex=firstVertex; draw.vertexCount=vertexCount;
+    draw.firstTriangle=firstTriangle; draw.triangleCount=triangleCount;
+    memcpy(draw.world,world,sizeof(draw.world));
+    memcpy(draw.view,view,sizeof(draw.view));
+    memcpy(draw.projection,projection,sizeof(draw.projection));
+    memcpy(draw.ambient,impl->ambientColor,sizeof(draw.ambient));
+    memcpy(draw.material,impl->materialColor,sizeof(draw.material));
+    draw.shininess=impl->materialShininess;
+    draw.roughness=impl->materialRoughness;
+    draw.metallic=impl->materialMetallic;
+    draw.lightCount=impl->lightCount;
+    memcpy(draw.lights,impl->lights,sizeof(draw.lights));
+    memcpy(draw.fogColor,impl->fogColor,sizeof(draw.fogColor));
+    draw.fogStart=impl->fogStart; draw.fogEnd=impl->fogEnd; draw.fogDensity=impl->fogDensity;
+    draw.fogMode=impl->fogMode;
+    draw.textureStageCount=impl->activeTextureStageCount;
+    memcpy(draw.textureStages,impl->activeTextureStages,sizeof(draw.textureStages));
+    draw.renderFeatures=impl->activeRenderFeatures;
+    draw.blendMode=impl->activeBlendMode;
+    draw.depthMode=impl->activeDepthMode;
+    draw.alphaTest=impl->alphaTestEnabled;
+    draw.alphaReference=impl->alphaReference;
+    draw.viewport=impl->activeViewport;
+    draw.scissor=impl->activeScissor;
+    impl->queuedSceneDraws.push_back(draw);
+    return true;
+}
+
+bool gxRendererDX12::drawMeshImmediate(const gxMesh &mesh,int firstVertex,int vertexCount,int firstTriangle,int triangleCount,
+                                        const float *world,const float *view,const float *projection){
+    if(!impl || !impl->initialized || !impl->frameOpen || impl->deviceLost || !world || !view || !projection){
+        if(impl) impl->lastError="DX12 mesh drawing requires an active frame and valid transform matrices.";
+        return false;
+    }
     LARGE_INTEGER profilerMeshStart;
-    const bool profileMesh=impl->profilerAvailable;
+    const bool profileMesh=impl->profilerAvailable && !impl->shadowPassActive;
     if(profileMesh) QueryPerformanceCounter(&profilerMeshStart);
     if(!impl->activeRenderTargetId && !impl->activateSceneAfterOverlay()) return false;
     if(firstVertex<0 || vertexCount<=0 || firstVertex>mesh.maxVerts() || vertexCount>mesh.maxVerts()-firstVertex ||
@@ -4831,7 +5118,9 @@ bool gxRendererDX12::drawMesh(const gxMesh &mesh,int firstVertex,int vertexCount
         }
     }
     gxDX12MatrixMultiply(worldMatrix,viewMatrix,worldView);
-    gxDX12MatrixMultiply(worldView,projectionMatrix,worldViewProjection);
+    if(impl->shadowPassActive)
+        gxDX12MatrixMultiply(worldMatrix,impl->shadowViewProjection[impl->shadowCascadeIndex],worldViewProjection);
+    else gxDX12MatrixMultiply(worldView,projectionMatrix,worldViewProjection);
 
     gxDX12DrawConstants constants;
     memset(&constants,0,sizeof(constants));
@@ -4925,6 +5214,12 @@ bool gxRendererDX12::drawMesh(const gxMesh &mesh,int firstVertex,int vertexCount
         destination.positionType[1]=px*viewMatrix[0][1]+py*viewMatrix[1][1]+pz*viewMatrix[2][1]+viewMatrix[3][1];
         destination.positionType[2]=px*viewMatrix[0][2]+py*viewMatrix[1][2]+pz*viewMatrix[2][2]+viewMatrix[3][2];
     }
+    memcpy(constants.shadowViewProjection,impl->shadowViewProjection,sizeof(constants.shadowViewProjection));
+    memcpy(constants.shadowCascadeSplits,impl->shadowCascadeSplits,sizeof(constants.shadowCascadeSplits));
+    constants.shadowParameters[0]=impl->shadowEnabled ? impl->shadowStrength : 0.0f;
+    constants.shadowParameters[1]=impl->shadowBias;
+    constants.shadowParameters[2]=impl->shadowPCFRadius;
+    constants.shadowParameters[3]=1.0f/(FLOAT)impl->shadowResolution;
 
     D3D12_GPU_VIRTUAL_ADDRESS constantsAddress=0;
     if(!impl->uploadDrawConstants(constants,&constantsAddress)) return false;
@@ -4937,11 +5232,11 @@ bool gxRendererDX12::drawMesh(const gxMesh &mesh,int firstVertex,int vertexCount
     const int twoSided=(impl->activeRenderFeatures & 0x0010) ? 1 : 0;
     const int wireframe=(impl->activeRenderFeatures & 0x0040) ? 1 : 0;
     const int flipped=(impl->activeRenderFeatures & GX_DX12_RENDER_FEATURE_FLIPPED_TRIS) ? 1 : 0;
-    ID3D12PipelineState *drawPipeline=impl->activeRenderTargetId ?
+    ID3D12PipelineState *drawPipeline=impl->shadowPassActive ? impl->shadowPipelineState.Get() : (impl->activeRenderTargetId ?
         impl->enginePipelineStates[blendIndex][depthIndex][twoSided][wireframe][flipped].Get() :
         ((impl->overlayActive || !impl->ssrMaterialWriteActive) ?
             impl->engineHDRSinglePipelineStates[blendIndex][depthIndex][twoSided][wireframe][flipped].Get() :
-            impl->engineHDRPipelineStates[blendIndex][depthIndex][twoSided][wireframe][flipped].Get());
+            impl->engineHDRPipelineStates[blendIndex][depthIndex][twoSided][wireframe][flipped].Get()));
     if(!drawPipeline){
         impl->lastError="The selected DX12 engine blend/depth pipeline state is unavailable.";
         return false;
@@ -4962,6 +5257,239 @@ bool gxRendererDX12::drawMesh(const gxMesh &mesh,int firstVertex,int vertexCount
     }
     impl->lastError.clear();
     return true;
+}
+
+static FLOAT gxDX12Dot3(const FLOAT a[3],const FLOAT b[3]){
+    return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+}
+static void gxDX12Cross3(const FLOAT a[3],const FLOAT b[3],FLOAT output[3]){
+    output[0]=a[1]*b[2]-a[2]*b[1];
+    output[1]=a[2]*b[0]-a[0]*b[2];
+    output[2]=a[0]*b[1]-a[1]*b[0];
+}
+static FLOAT gxDX12Normalize3(FLOAT value[3]){
+    const FLOAT length=sqrtf(gxDX12Dot3(value,value));
+    if(length>1.0e-8f){ value[0]/=length; value[1]/=length; value[2]/=length; }
+    return length;
+}
+
+bool gxRendererDX12::flushScene(){
+    if(!impl || !impl->frameOpen || impl->deviceLost) return false;
+    if(impl->queuedSceneDraws.empty()) return true;
+
+    gxDX12QueuedDraw &camera=impl->queuedSceneDraws[0];
+    int primaryLight=-1;
+    FLOAT brightest=0.0f;
+    for(UINT i=0;i<camera.lightCount && i<8;++i){
+        const gxDX12Light &light=camera.lights[i];
+        if(light.type!=0) continue;
+        const FLOAT lum=0.2126f*light.diffuse[0]+0.7152f*light.diffuse[1]+0.0722f*light.diffuse[2];
+        if(lum>brightest){ brightest=lum; primaryLight=(int)i; }
+    }
+    bool useShadows=impl->shadowEnabled && impl->shadowStrength>0.0001f &&
+        impl->shadowMap && impl->shadowPipelineState && primaryLight>=0;
+    if(useShadows){
+        FLOAT viewProjection[4][4],inverseViewProjection[4][4];
+        gxDX12MatrixMultiply(camera.view,camera.projection,viewProjection);
+        if(!gxDX12InvertMatrix(viewProjection,inverseViewProjection)) useShadows=false;
+        FLOAT nearCorners[4][3],farCorners[4][3];
+        FLOAT nearDepth=0.0f,farDepth=0.0f;
+        if(useShadows){
+            for(int corner=0;corner<4;++corner){
+                const FLOAT x=(corner&1)?1.0f:-1.0f;
+                const FLOAT y=(corner&2)?1.0f:-1.0f;
+                for(int plane=0;plane<2;++plane){
+                    const FLOAT z=plane?1.0f:0.0f;
+                    FLOAT worldH[4];
+                    for(int column=0;column<4;++column)
+                        worldH[column]=x*inverseViewProjection[0][column]+y*inverseViewProjection[1][column]+
+                            z*inverseViewProjection[2][column]+inverseViewProjection[3][column];
+                    if(fabsf(worldH[3])<1.0e-8f){ useShadows=false; break; }
+                    const FLOAT inverseW=1.0f/worldH[3];
+                    FLOAT worldPoint[3]={worldH[0]*inverseW,worldH[1]*inverseW,worldH[2]*inverseW};
+                    FLOAT cameraPoint[4]={0,0,0,0};
+                    for(int column=0;column<4;++column)
+                        cameraPoint[column]=worldPoint[0]*camera.view[0][column]+worldPoint[1]*camera.view[1][column]+
+                            worldPoint[2]*camera.view[2][column]+camera.view[3][column];
+                    FLOAT *destination=plane?farCorners[corner]:nearCorners[corner];
+                    destination[0]=worldPoint[0]; destination[1]=worldPoint[1]; destination[2]=worldPoint[2];
+                    if(plane) farDepth+=fabsf(cameraPoint[2])*0.25f;
+                    else nearDepth+=fabsf(cameraPoint[2])*0.25f;
+                }
+                if(!useShadows) break;
+            }
+            if(farDepth<=nearDepth+0.01f) useShadows=false;
+        }
+        FLOAT splits[4]={0,0,0,(FLOAT)primaryLight};
+        if(useShadows){
+            const FLOAT nearDistance=(nearDepth>0.001f)?nearDepth:0.1f;
+            const FLOAT farDistance=(impl->shadowDistance>nearDistance)?fminf(farDepth,impl->shadowDistance):farDepth;
+            if(farDistance<=nearDistance+0.01f) useShadows=false;
+            else{
+                for(int cascade=0;cascade<3;++cascade){
+                    const FLOAT ratio=(FLOAT)(cascade+1)/3.0f;
+                    const FLOAT uniformSplit=nearDistance+(farDistance-nearDistance)*ratio;
+                    const FLOAT logarithmicSplit=nearDistance*powf(farDistance/nearDistance,ratio);
+                    splits[cascade]=impl->shadowCascadeLambda*logarithmicSplit+
+                        (1.0f-impl->shadowCascadeLambda)*uniformSplit;
+                }
+                splits[2]=farDistance;
+                impl->shadowCascadeSplits[0]=splits[0];
+                impl->shadowCascadeSplits[1]=splits[1];
+                impl->shadowCascadeSplits[2]=splits[2];
+                impl->shadowCascadeSplits[3]=splits[3];
+                const gxDX12Light &sun=camera.lights[primaryLight];
+                FLOAT forward[3]={sun.direction[0],sun.direction[1],sun.direction[2]};
+                if(gxDX12Normalize3(forward)<1.0e-8f) useShadows=false;
+                for(int cascade=0;useShadows && cascade<3;++cascade){
+                    const FLOAT sliceNear=(cascade==0)?nearDistance:splits[cascade-1];
+                    const FLOAT sliceFar=splits[cascade];
+                    FLOAT corners[8][3],center[3]={0,0,0};
+                    int cornerIndex=0;
+                    for(int plane=0;plane<2;++plane){
+                        const FLOAT depth=plane?sliceFar:sliceNear;
+                        const FLOAT t=(depth-nearDepth)/(farDepth-nearDepth);
+                        for(int corner=0;corner<4;++corner){
+                            for(int axis=0;axis<3;++axis)
+                                corners[cornerIndex][axis]=nearCorners[corner][axis]+(farCorners[corner][axis]-nearCorners[corner][axis])*t;
+                            for(int axis=0;axis<3;++axis) center[axis]+=corners[cornerIndex][axis]/8.0f;
+                            ++cornerIndex;
+                        }
+                    }
+                    FLOAT radius=0.0f;
+                    for(int corner=0;corner<8;++corner){
+                        FLOAT delta[3]={corners[corner][0]-center[0],corners[corner][1]-center[1],corners[corner][2]-center[2]};
+                        radius=fmaxf(radius,sqrtf(gxDX12Dot3(delta,delta)));
+                    }
+                    radius=fmaxf(radius,1.0f)*1.05f;
+                    FLOAT up[3]={0.0f,1.0f,0.0f};
+                    if(fabsf(gxDX12Dot3(up,forward))>0.94f){ up[0]=0.0f; up[1]=0.0f; up[2]=1.0f; }
+                    FLOAT right[3],lightUp[3];
+                    gxDX12Cross3(up,forward,right);
+                    if(gxDX12Normalize3(right)<1.0e-8f){ useShadows=false; break; }
+                    gxDX12Cross3(forward,right,lightUp);
+                    gxDX12Normalize3(lightUp);
+                    const FLOAT texel=(2.0f*radius)/(FLOAT)impl->shadowResolution;
+                    const FLOAT projectedRight=gxDX12Dot3(center,right);
+                    const FLOAT projectedUp=gxDX12Dot3(center,lightUp);
+                    const FLOAT snapRight=floorf(projectedRight/texel+0.5f)*texel;
+                    const FLOAT snapUp=floorf(projectedUp/texel+0.5f)*texel;
+                    for(int axis=0;axis<3;++axis)
+                        center[axis]+=right[axis]*(snapRight-projectedRight)+lightUp[axis]*(snapUp-projectedUp);
+                    FLOAT eye[3]={center[0]-forward[0]*(radius+10.0f),center[1]-forward[1]*(radius+10.0f),center[2]-forward[2]*(radius+10.0f)};
+                    FLOAT lightView[4][4];
+                    gxDX12MatrixIdentity(lightView);
+                    for(int axis=0;axis<3;++axis){
+                        lightView[axis][0]=right[axis];
+                        lightView[axis][1]=lightUp[axis];
+                        lightView[axis][2]=forward[axis];
+                    }
+                    lightView[3][0]=-gxDX12Dot3(eye,right);
+                    lightView[3][1]=-gxDX12Dot3(eye,lightUp);
+                    lightView[3][2]=-gxDX12Dot3(eye,forward);
+                    FLOAT lightProjection[4][4];
+                    memset(lightProjection,0,sizeof(lightProjection));
+                    const FLOAT lightNear=0.1f,lightFar=2.0f*(radius+10.0f)+0.1f;
+                    lightProjection[0][0]=1.0f/radius;
+                    lightProjection[1][1]=1.0f/radius;
+                    lightProjection[2][2]=1.0f/(lightFar-lightNear);
+                    lightProjection[3][2]=-lightNear/(lightFar-lightNear);
+                    lightProjection[3][3]=1.0f;
+                    gxDX12MatrixMultiply(lightView,lightProjection,impl->shadowViewProjection[cascade]);
+                }
+            }
+        }
+    }
+    if(!useShadows){
+        impl->shadowCascadeSplits[0]=impl->shadowCascadeSplits[1]=impl->shadowCascadeSplits[2]=0.0f;
+        impl->shadowCascadeSplits[3]=-1.0f;
+    }
+
+    if(useShadows){
+        D3D12_RESOURCE_BARRIER barrier;
+        memset(&barrier,0,sizeof(barrier));
+        barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Transition.pResource=impl->shadowMap.Get();
+        barrier.Transition.StateBefore=impl->shadowMapState;
+        barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_DEPTH_WRITE;
+        barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        impl->recordResourceBarrier(1,&barrier);
+        impl->shadowMapState=D3D12_RESOURCE_STATE_DEPTH_WRITE;
+        impl->shadowPassActive=true;
+        impl->ensureGraphicsBindings();
+        D3D12_VIEWPORT shadowViewport;
+        shadowViewport.TopLeftX=0.0f; shadowViewport.TopLeftY=0.0f;
+        shadowViewport.Width=(FLOAT)impl->shadowResolution; shadowViewport.Height=(FLOAT)impl->shadowResolution;
+        shadowViewport.MinDepth=0.0f; shadowViewport.MaxDepth=1.0f;
+        D3D12_RECT shadowScissor={0,0,(LONG)impl->shadowResolution,(LONG)impl->shadowResolution};
+        bool shadowPassSuccess=true;
+        for(UINT cascade=0;cascade<3 && shadowPassSuccess;++cascade){
+            impl->shadowCascadeIndex=cascade;
+            D3D12_CPU_DESCRIPTOR_HANDLE dsv=impl->dsvHeap->GetCPUDescriptorHandleForHeapStart();
+            dsv.ptr+=(SIZE_T)(cascade+1u)*(SIZE_T)impl->dsvDescriptorSize;
+            impl->commandList->OMSetRenderTargets(0,0,FALSE,&dsv);
+            impl->commandList->ClearDepthStencilView(dsv,D3D12_CLEAR_FLAG_DEPTH,1.0f,0,0,0);
+            impl->commandList->RSSetViewports(1,&shadowViewport);
+            impl->commandList->RSSetScissorRects(1,&shadowScissor);
+            for(size_t drawIndex=0;drawIndex<impl->queuedSceneDraws.size();++drawIndex){
+                const gxDX12QueuedDraw &draw=impl->queuedSceneDraws[drawIndex];
+                if(!draw.mesh || draw.blendMode!=0 || draw.depthMode==1) continue;
+                impl->ambientColor[0]=draw.ambient[0]; impl->ambientColor[1]=draw.ambient[1]; impl->ambientColor[2]=draw.ambient[2];
+                memcpy(impl->materialColor,draw.material,sizeof(impl->materialColor));
+                impl->materialShininess=draw.shininess; impl->materialRoughness=draw.roughness; impl->materialMetallic=draw.metallic;
+                impl->lightCount=draw.lightCount; memcpy(impl->lights,draw.lights,sizeof(impl->lights));
+                memcpy(impl->fogColor,draw.fogColor,sizeof(impl->fogColor));
+                impl->fogStart=draw.fogStart; impl->fogEnd=draw.fogEnd; impl->fogDensity=draw.fogDensity; impl->fogMode=draw.fogMode;
+                impl->activeTextureStageCount=draw.textureStageCount; memcpy(impl->activeTextureStages,draw.textureStages,sizeof(impl->activeTextureStages));
+                impl->activeRenderFeatures=draw.renderFeatures; impl->activeBlendMode=draw.blendMode; impl->activeDepthMode=draw.depthMode;
+                impl->alphaTestEnabled=draw.alphaTest; impl->alphaReference=draw.alphaReference;
+                if(!drawMeshImmediate(*draw.mesh,draw.firstVertex,draw.vertexCount,draw.firstTriangle,draw.triangleCount,
+                    &draw.world[0][0],&draw.view[0][0],&draw.projection[0][0])){
+                    shadowPassSuccess=false;
+                    break;
+                }
+            }
+        }
+        impl->shadowPassActive=false;
+        memset(&barrier,0,sizeof(barrier));
+        barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Transition.pResource=impl->shadowMap.Get();
+        barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_DEPTH_WRITE;
+        barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        impl->recordResourceBarrier(1,&barrier);
+        impl->shadowMapState=D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        D3D12_CPU_DESCRIPTOR_HANDLE color=impl->currentRTV();
+        D3D12_CPU_DESCRIPTOR_HANDLE depth=impl->currentDSV();
+        if(!impl->activeRenderTargetId && impl->ssrMaterialWriteActive){
+            D3D12_CPU_DESCRIPTOR_HANDLE targets[2]={color,impl->currentMaterialRTV()};
+            impl->commandList->OMSetRenderTargets(2,targets,FALSE,&depth);
+        }else impl->commandList->OMSetRenderTargets(1,&color,FALSE,&depth);
+        impl->resetGraphicsStateCache();
+        if(!shadowPassSuccess){ impl->queuedSceneDraws.clear(); return false; }
+    }
+
+    bool success=true;
+    for(size_t drawIndex=0;drawIndex<impl->queuedSceneDraws.size();++drawIndex){
+        const gxDX12QueuedDraw &draw=impl->queuedSceneDraws[drawIndex];
+        if(!draw.mesh) continue;
+        impl->ambientColor[0]=draw.ambient[0]; impl->ambientColor[1]=draw.ambient[1]; impl->ambientColor[2]=draw.ambient[2];
+        memcpy(impl->materialColor,draw.material,sizeof(impl->materialColor));
+        impl->materialShininess=draw.shininess; impl->materialRoughness=draw.roughness; impl->materialMetallic=draw.metallic;
+        impl->lightCount=draw.lightCount; memcpy(impl->lights,draw.lights,sizeof(impl->lights));
+        memcpy(impl->fogColor,draw.fogColor,sizeof(impl->fogColor));
+        impl->fogStart=draw.fogStart; impl->fogEnd=draw.fogEnd; impl->fogDensity=draw.fogDensity; impl->fogMode=draw.fogMode;
+        impl->activeTextureStageCount=draw.textureStageCount; memcpy(impl->activeTextureStages,draw.textureStages,sizeof(impl->activeTextureStages));
+        impl->activeRenderFeatures=draw.renderFeatures; impl->activeBlendMode=draw.blendMode; impl->activeDepthMode=draw.depthMode;
+        impl->alphaTestEnabled=draw.alphaTest; impl->alphaReference=draw.alphaReference;
+        impl->activeViewport=draw.viewport; impl->activeScissor=draw.scissor;
+        impl->commandList->RSSetViewports(1,&draw.viewport);
+        impl->commandList->RSSetScissorRects(1,&draw.scissor);
+        if(!drawMeshImmediate(*draw.mesh,draw.firstVertex,draw.vertexCount,draw.firstTriangle,draw.triangleCount,
+            &draw.world[0][0],&draw.view[0][0],&draw.projection[0][0])){ success=false; break; }
+    }
+    impl->queuedSceneDraws.clear();
+    return success;
 }
 
 bool gxRendererDX12::draw2D(const gxDX12Vertex2D *vertices,int vertexCount,gxCanvas *texture,
@@ -4988,6 +5516,7 @@ bool gxRendererDX12::draw2D(const gxDX12Vertex2D *vertices,int vertexCount,gxCan
         impl->lastError="DX12 2D drawing cannot append to a frame that has already been submitted.";
         return false;
     }
+    if(!impl->queuedSceneDraws.empty() && !flushScene()) return false;
     if(!impl->frameOpen && !beginFrame()) return false;
     if(!impl->activeRenderTargetId){
         if(!impl->postFXInclude2D){
@@ -5168,6 +5697,7 @@ void gxRendererDX12::releaseMesh(const gxMesh *mesh){
 
 bool gxRendererDX12::selectRenderTarget(gxCanvas *canvas){
     if(!impl || !impl->initialized || impl->deviceLost) return false;
+    if(!impl->queuedSceneDraws.empty() && !flushScene()) return false;
     if(!canvas){
         // Restoring the display buffer must leave a detached 2D overlay and
         // rebind the HDR scene target. The next 2D draw may activate the
@@ -5189,6 +5719,7 @@ bool gxRendererDX12::beginRenderTarget(gxCanvas *canvas){
         return false;
     }
     if(impl->frameSubmitted){ impl->lastError="A DX12 camera render target cannot be selected after frame submission."; return false; }
+    if(!impl->queuedSceneDraws.empty() && !flushScene()) return false;
     if(!impl->frameOpen && !beginFrame()) return false;
     // A texture-buffer switch from an active 2D overlay must first restore
     // the display HDR target; offscreen rendering never targets the HUD layer.
@@ -5256,6 +5787,7 @@ bool gxRendererDX12::beginRenderTarget(gxCanvas *canvas){
 
 bool gxRendererDX12::endRenderTarget(){
     if(!impl || !impl->initialized || !impl->frameOpen) return false;
+    if(!impl->queuedSceneDraws.empty() && !flushScene()) return false;
     if(!impl->activeRenderTargetId) return true;
     std::map<unsigned long long,gxDX12CanvasRenderTarget>::iterator found=
         impl->canvasRenderTargets.find(impl->activeRenderTargetId);

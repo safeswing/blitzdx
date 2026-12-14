@@ -352,6 +352,114 @@ void _bbObjStore(BBObj **var,BBObj *obj) {
 	*var=obj;
 }
 
+// Generic List<T> storage used by BlitzSharp. Values remain in the same
+// pointer-sized slots used by object fields and vectors, while the element
+// descriptor controls copying, comparison, and release.
+struct BBList{
+	int ref_cnt,count,capacity;
+	BBType *elementType;
+	BBField *items;
+};
+
+static void bbListReleaseValue(BBType *type,BBField *value){
+	if(!type || !value) return;
+	if(type->type==BBTYPE_STR) _bbStrRelease(value->STR);
+	else if(type->type==BBTYPE_OBJ) _bbObjRelease(value->OBJ);
+}
+
+static void bbListStoreValue(BBType *type,BBField *dest,const void *source){
+	switch(type->type){
+	case BBTYPE_FLT: dest->FLT=*(const float*)source; break;
+	case BBTYPE_STR:{
+		BBStr *value=*(BBStr* const*)source;
+		dest->STR=value ? d_new BBStr(*value) : 0;
+		break;
+	}
+	case BBTYPE_OBJ:{
+		BBObj *value=*(BBObj* const*)source;
+		_bbObjStore(&dest->OBJ,value);
+		break;
+	}
+	default: dest->INT=*(const int*)source; break;
+	}
+}
+
+static bool bbListValuesEqual(BBType *type,const BBField *lhs,const void *rhs){
+	switch(type->type){
+	case BBTYPE_FLT: return lhs->FLT==*(const float*)rhs;
+	case BBTYPE_STR:{
+		BBStr *value=*(BBStr* const*)rhs;
+		if(lhs->STR==value) return true;
+		return lhs->STR && value && lhs->STR->compare(*value)==0;
+	}
+	case BBTYPE_OBJ: return lhs->OBJ==*(BBObj* const*)rhs;
+	default: return lhs->INT==*(const int*)rhs;
+	}
+}
+
+BBList *_bbListNew(BBType *elementType){
+	if(!elementType) RTEX("List<T> has no element type");
+	BBList *list=d_new BBList;
+	// The expression result is borrowed until it is stored in a List<T> slot;
+	// the first store takes ownership by incrementing this from zero.
+	list->ref_cnt=0;list->count=0;list->capacity=0;list->elementType=elementType;list->items=0;
+	return list;
+}
+
+void _bbListRelease(BBList *list){
+	if(!list || --list->ref_cnt) return;
+	for(int k=0;k<list->count;++k) bbListReleaseValue(list->elementType,&list->items[k]);
+	bbFree(list->items);
+	delete list;
+}
+
+void _bbListStore(BBList **var,BBList *list){
+	if(list) ++list->ref_cnt;
+	_bbListRelease(*var);
+	*var=list;
+}
+
+int _bbListCount(BBList *list){
+	if(!list) RTEX("Null List<T> object");
+	return list->count;
+}
+
+BBField *_bbListAt(BBList *list,int index){
+	if(!list) RTEX("Null List<T> object");
+	if(index<0 || index>=list->count) RTEX("List<T> index out of bounds");
+	return &list->items[index];
+}
+
+static void bbListGrow(BBList *list){
+	if(list->count<list->capacity) return;
+	int capacity=list->capacity ? list->capacity*2 : 8;
+	BBField *items=(BBField*)bbMalloc(capacity*sizeof(BBField));
+	if(list->count) memcpy(items,list->items,list->count*sizeof(BBField));
+	bbFree(list->items);
+	list->items=items;list->capacity=capacity;
+}
+
+int _bbListAdd(BBList *list,const void *value,BBType *elementType){
+	if(!list || list->elementType!=elementType) RTEX("List<T> element type mismatch");
+	bbListGrow(list);
+	memset(&list->items[list->count],0,sizeof(BBField));
+	bbListStoreValue(list->elementType,&list->items[list->count],value);
+	++list->count;
+	return list->count;
+}
+
+int _bbListRemove(BBList *list,const void *value,BBType *elementType){
+	if(!list || list->elementType!=elementType) RTEX("List<T> element type mismatch");
+	for(int k=0;k<list->count;++k){
+		if(!bbListValuesEqual(list->elementType,&list->items[k],value)) continue;
+		bbListReleaseValue(list->elementType,&list->items[k]);
+		for(int n=k+1;n<list->count;++n) list->items[n-1]=list->items[n];
+		--list->count;
+		return 1;
+	}
+	return 0;
+}
+
 int _bbObjCompare(BBObj *o1,BBObj *o2) {
 	return (o1 ? o1->fields : 0)!=(o2 ? o2->fields : 0);
 }
@@ -574,6 +682,13 @@ void basic_link(void (*rtSym)(const char *sym,void *pc)) {
 	rtSym("_bbVecFree",_bbVecFree);
 	rtSym("_bbVecBoundsEx",_bbVecBoundsEx);
 	rtSym("_bbObjNew",_bbObjNew);
+	rtSym("_bbListNew",_bbListNew);
+	rtSym("_bbListRelease",_bbListRelease);
+	rtSym("_bbListStore",_bbListStore);
+	rtSym("_bbListCount",_bbListCount);
+	rtSym("_bbListAt",_bbListAt);
+	rtSym("_bbListAdd",_bbListAdd);
+	rtSym("_bbListRemove",_bbListRemove);
 	rtSym("_bbObjDelete",_bbObjDelete);
 	rtSym("_bbObjDeleteEach",_bbObjDeleteEach);
 	rtSym("_bbObjRelease",_bbObjRelease);

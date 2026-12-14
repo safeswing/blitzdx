@@ -38,15 +38,23 @@ static void makeKeywords(){
 	alphaTokes["End Class"]=ENDCLASS;
 	alphaTokes["Method"]=METHOD;
 	alphaTokes["End Method"]=ENDMETHOD;
+	alphaTokes["Namespace"]=NAMESPACE;
+	alphaTokes["End Namespace"]=ENDNAMESPACE;
+	alphaTokes["Import"]=IMPORT;
+	alphaTokes["Enum"]=ENUM;
+	alphaTokes["End Enum"]=ENDENUM;
 	alphaTokes["Each"]=EACH;
 	alphaTokes["Local"]=LOCAL;
 	alphaTokes["Global"]=GLOBAL;
 	alphaTokes["Field"]=FIELD;
 	alphaTokes["Const"]=BBCONST;
 	alphaTokes["Select"]=SELECT;
+	alphaTokes["Switch"]=SELECT;
 	alphaTokes["Case"]=CASE;
 	alphaTokes["Default"]=DEFAULT;
 	alphaTokes["End Select"]=ENDSELECT;
+	alphaTokes["End Switch"]=ENDSELECT;
+	alphaTokes["In"]=BBIN;
 	alphaTokes["Repeat"]=REPEAT;
 	alphaTokes["Until"]=UNTIL;
 	alphaTokes["Forever"]=FOREVER;
@@ -120,6 +128,11 @@ string Toker::text(){
 	return line.substr( from,to-from );
 }
 
+string Toker::textAhead( int n ){
+	int from=tokes[curr_toke+n].from,to=tokes[curr_toke+n].to;
+	return line.substr(from,to-from);
+}
+
 int Toker::lookAhead( int n ){
 	return tokes[curr_toke+n].n;
 }
@@ -166,6 +179,14 @@ void Toker::nextline(){
 		if( c=='%' && (line[k+1]=='0' || line[k+1]=='1') ){
 			for( k+=2;line[k]=='0'||line[k]=='1';++k ){}
 			tokes.push_back( Toke( BINCONST,from,k ) );
+			continue;
+		}
+		if( c=='$' && line[k+1]=='"' ){
+			for( k+=2;line[k]!='"' && line[k]!='\n';++k ){
+				if( line[k]=='\\' && line[k+1]!='\n' ) ++k;
+			}
+			if( line[k]=='"' ) ++k;
+			tokes.push_back( Toke( INTERPSTRING,from,k ) );
 			continue;
 		}
 		if( c=='$' && isxdigit( line[k+1] ) ){

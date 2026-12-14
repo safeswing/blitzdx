@@ -29,8 +29,8 @@ struct DeclVarNode : public VarNode{
 };
 
 struct IdentVarNode : public DeclVarNode{
-	string ident,tag;
-	IdentVarNode( const string &i,const string &t ):ident(i),tag(t){}
+	string ident,tag,namespaceFallback;
+	IdentVarNode( const string &i,const string &t,const string &fallback="" ):ident(i),tag(t),namespaceFallback(fallback){}
 	void semant( Environ *e );
 };
 

@@ -141,11 +141,40 @@ struct RelExprNode : public ExprNode{
 
 struct NewNode : public ExprNode{
 	string ident;
+	string elementIdent;
 	ExprSeqNode *args;
 	CallNode *constructorCall;
 	Decl *tempDecl;
-	NewNode( const string &i,ExprSeqNode *a=0 ):ident(i),args(a),constructorCall(0),tempDecl(0){}
+	NewNode( const string &i,ExprSeqNode *a=0,const string &element="" ):ident(i),elementIdent(element),args(a),constructorCall(0),tempDecl(0){}
 	~NewNode(){ delete args;delete constructorCall; }
+	ExprNode *semant( Environ *e );
+	TNode *translate( Codegen *g );
+};
+
+// Dot calls are resolved after types are known: a qualified namespace call
+// is lowered by the parser, while an object receiver is lowered here to the
+// existing owner_method function ABI with the receiver as its first argument.
+struct MemberCallNode : public ExprNode{
+	ExprNode *receiver;
+	string method;
+	ExprSeqNode *args;
+	CallNode *lowered;
+	Decl *tempDecl;
+	bool listAdd, listRemove;
+	MemberCallNode( ExprNode *r,const string &m,ExprSeqNode *a )
+		:receiver(r),method(m),args(a),lowered(0),tempDecl(0),listAdd(false),listRemove(false){}
+	~MemberCallNode(){ delete receiver;delete args;delete lowered; }
+	ExprNode *semant( Environ *e );
+	TNode *translate( Codegen *g );
+};
+
+struct MemberPropertyNode : public ExprNode{
+	ExprNode *receiver;
+	string member;
+	FieldVarNode *field;
+	bool listCount;
+	MemberPropertyNode( ExprNode *r,const string &m ):receiver(r),member(m),field(0),listCount(false){}
+	~MemberPropertyNode(){ delete receiver;delete field; }
 	ExprNode *semant( Environ *e );
 	TNode *translate( Codegen *g );
 };

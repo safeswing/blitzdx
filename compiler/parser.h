@@ -23,6 +23,8 @@ private:
 	set<string> included;
 	Toker *toker,*main_toker;
 	map<string,DimNode*> arrayDecls;
+	string namespacePrefix;
+	set<string> namespaceNames,enumNames;
 
 	DeclSeqNode *consts;
 	DeclSeqNode *structs;
@@ -36,8 +38,12 @@ private:
 	void exp( const string &s );
 
 	string parseIdent();
+	string qualifyName( const string &ident ) const;
 	void parseChar( int c );
 	string parseTypeTag();
+	string parseExprTypeTag();
+	void parseEnumDecl();
+	ExprNode *parseInterpolatedString( const string &token );
 
 	VarNode *parseVar();
 	VarNode *parseVar( const string &ident,const string &tag );

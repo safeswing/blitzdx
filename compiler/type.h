@@ -9,6 +9,7 @@ struct ArrayType;
 struct StructType;
 struct ConstType;
 struct VectorType;
+struct ListType;
 
 struct Type{
 	virtual ~Type(){}
@@ -25,6 +26,7 @@ struct Type{
 	virtual StructType *structType(){ return 0; }
 	virtual ConstType *constType(){ return 0; }
 	virtual VectorType *vectorType(){ return 0; }
+	virtual ListType *listType(){ return 0; }
 
 	//operators
 	virtual bool canCastTo( Type *t ){ return this==t; }
@@ -83,6 +85,16 @@ struct VectorType : public Type{
 	VectorType *vectorType(){ return this; }
 	virtual bool canCastTo( Type *t );
 	string name() { return elementType->name() + " vector"; }
+};
+
+// A closed List<T> specialization. Lists are pointer-sized runtime values;
+// their element type is retained for indexing, Add/Remove, and iteration.
+struct ListType : public Type{
+	Type *elementType;
+	ListType( Type *t ):elementType(t){}
+	ListType *listType(){ return this; }
+	virtual bool canCastTo( Type *t );
+	string name() { return "List<" + elementType->name() + ">"; }
 };
 
 #endif

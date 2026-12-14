@@ -8,7 +8,7 @@ static TNodeValueKind valueKindForType(Type *type) {
 	if (!type) return TVK_UNKNOWN;
 	if (type == Type::float_type) return TVK_FLOAT32;
 	if (type == Type::string_type || type == Type::null_type || type == Type::native_pointer_type ||
-		type->structType() || type->vectorType()) return TVK_POINTER;
+		type->structType() || type->vectorType() || type->listType()) return TVK_POINTER;
 	return TVK_INT32;
 }
 
@@ -137,6 +137,11 @@ TNode *Node::deleteVars( Environ *e ){
 				p1->valueKind=TVK_POINTER;
 				p2=global( v->label );
 			}
+		}else if( type->listType() && d->kind==DECL_LOCAL ){
+			func="__bbListRelease";
+			p1=mem( local( d->offset ) );
+			p1->valueKind=TVK_POINTER;
+			p2=0;
 		}
 		if( !func.size() ) continue;
 		p=d_new TNode( IR_SEQ,call( func,p1,p2 ),0 );

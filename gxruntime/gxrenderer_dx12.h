@@ -96,6 +96,9 @@ public:
     void clear(float red,float green,float blue,float alpha,bool clearColor,bool clearDepth);
     bool drawMesh(const gxMesh &mesh,int firstVertex,int vertexCount,int firstTriangle,int triangleCount,
                   const float *world,const float *view,const float *projection);
+    // Flushes the current camera's queued geometry. Called by gxScene::end
+    // after all casters are known, before the 2D overlay is submitted.
+    bool flushScene();
     // Submit a triangle list in pixel coordinates to the current DX12
     // framebuffer (swapchain or selected offscreen target). A null texture draws vertex colors; color-keyed blits discard
     // the source mask color in the pixel shader. The clip rectangle is a
@@ -138,6 +141,8 @@ public:
 
 private:
     gxRendererDX12Impl *impl;
+    bool drawMeshImmediate(const gxMesh &mesh,int firstVertex,int vertexCount,int firstTriangle,int triangleCount,
+                           const float *world,const float *view,const float *projection);
 
     gxRendererDX12(const gxRendererDX12 &);
     gxRendererDX12 &operator=(const gxRendererDX12 &);

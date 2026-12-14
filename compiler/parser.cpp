@@ -1,6 +1,7 @@
 
 #include "std.h"
 #include <cstdlib>
+#include <sstream>
 #include "parser.h"
 
 static const int TEXTLIMIT=1024*1024-1;
@@ -58,7 +59,15 @@ string Parser::parseIdent(){
 	if( toker->curr()!=IDENT ) exp( "identifier" );
 	string t=toker->text();
 	toker->next();
+	if( t=="this" ) t="self";
 	return t;
+}
+
+string Parser::qualifyName( const string &ident ) const{
+	string name=ident;
+	for( int k=0;k<name.size();++k ) if( name[k]=='.' ) name[k]='_';
+	if( ident.find('.')==string::npos && namespacePrefix.size() ) name=namespacePrefix+name;
+	return name;
 }
 
 void Parser::parseChar( int c ){
@@ -76,12 +85,13 @@ void Parser::parseStmtSeq( StmtSeqNode *stmts, int scope, bool debug ){
 
 	for(;;){
 		while( toker->curr()==':' || (scope!=STMTS_LINE && toker->curr()=='\n') ) toker->next();
+		if( scope==STMTS_PROG && toker->curr()==ENDNAMESPACE ) return;
 		StmtNode *result=0;
 
 		int pos=toker->pos();
 		
 		switch( toker->curr() ){
-		case INCLUDE:
+		case INCLUDE:case IMPORT:
 			{
 				if( toker->next()!=STRINGCONST ) exp( "include filename" );
 				string inc=toker->text();toker->next();
@@ -115,9 +125,35 @@ void Parser::parseStmtSeq( StmtSeqNode *stmts, int scope, bool debug ){
 			break;
 		case IDENT:
 			{
-				string ident=toker->text();
-				toker->next();string tag=parseTypeTag();
-				if( arrayDecls.find(ident)==arrayDecls.end() 
+			bool indexedMemberCall=false;
+			if( toker->lookAhead(1)=='[' ){
+				int depth=0,k=1;
+				for( ;k<256;++k ){
+					int c=toker->lookAhead(k);
+					if( c==EOF || isTerm(c) ) break;
+					if( c=='[' ) ++depth;
+					else if( c==']' && --depth==0 ) break;
+				}
+				indexedMemberCall=depth==0 && toker->lookAhead(k+1)=='.' &&
+					toker->lookAhead(k+2)==IDENT && toker->lookAhead(k+3)=='(';
+			}
+			if( (toker->lookAhead(1)=='.' && toker->lookAhead(3)=='(') || indexedMemberCall ){
+				ExprNode *callExpr=parseExpr(false);
+				if( !isTerm(toker->curr()) ) exp("end-of-line");
+				result=d_new ExprStmtNode(callExpr);
+				break;
+			}
+			if( toker->lookAhead(1)=='.' && toker->lookAhead(3)=='=' ){
+				a_ptr<VarNode> var( parseVar() );
+				if( toker->curr()!='=' ) exp( "variable assignment" );
+				toker->next();
+				ExprNode *expr=parseExpr( false );
+				result=d_new AssNode( var.release(),expr );
+				break;
+			}
+				string ident=parseIdent();
+				string tag=parseExprTypeTag();
+				if( arrayDecls.find(ident)==arrayDecls.end() && arrayDecls.find(qualifyName(ident))==arrayDecls.end()
 					&& toker->curr()!='=' && toker->curr()!='\\' && toker->curr()!='[' ){
 					//must be a function
 					ExprSeqNode *exprs;
@@ -138,7 +174,7 @@ void Parser::parseStmtSeq( StmtSeqNode *stmts, int scope, bool debug ){
 						}else exprs=parseExprSeq();
 					}else exprs=parseExprSeq();
 					if ((ident != "debuglog" && ident != "stop") || debug) {
-						CallNode* call = d_new CallNode(ident, tag, exprs);
+						CallNode* call = d_new CallNode(qualifyName(ident), tag, exprs);
 						result = d_new ExprStmtNode(call);
 					} else { result = 0; }
 				}else{
@@ -208,9 +244,23 @@ void Parser::parseStmtSeq( StmtSeqNode *stmts, int scope, bool debug ){
 			break;
 		case FOR:
 			{
+				toker->next();
+				if( toker->curr()==EACH ){
+					toker->next();
+					a_ptr<VarNode> var(parseVar());
+					if( toker->curr()!=BBIN ) exp("'In'");
+					toker->next();
+					a_ptr<ExprNode> listExpr(parseExpr(false));
+					a_ptr<StmtSeqNode> body(parseStmtSeq(STMTS_BLOCK,debug));
+					int endPos=toker->pos();
+					if( toker->curr()!=NEXT ) exp("'Next'");
+					toker->next();
+					result=d_new ListForEachNode(var.release(),listExpr.release(),body.release(),endPos);
+					break;
+				}
 				a_ptr<VarNode> var;
 				a_ptr<StmtSeqNode> stmts;
-				toker->next();var=parseVar();
+				var=parseVar();
 				if( toker->curr()!='=' ) exp( "variable assignment" );
 				if( toker->next()==EACH ){
 					toker->next();
@@ -317,6 +367,26 @@ void Parser::parseStmtSeq( StmtSeqNode *stmts, int scope, bool debug ){
 			if( scope!=STMTS_PROG ) ex( "'Function' can only appear in main program" );
 			toker->next(); funcs->push_back(parseFuncDecl(debug));
 			break;
+		case NAMESPACE:
+			{
+				if( scope!=STMTS_PROG ) ex("'Namespace' can only appear at program scope");
+				toker->next();
+				string name=parseIdent();
+				string oldPrefix=namespacePrefix;
+				string qualified=qualifyName(name);
+				namespaceNames.insert(qualified);
+				namespacePrefix=qualified+"_";
+				while( toker->curr()=='\n' ) toker->next();
+				parseStmtSeq(stmts,STMTS_PROG,debug);
+				if( toker->curr()!=ENDNAMESPACE ) exp("'End Namespace'");
+				toker->next();
+				namespacePrefix=oldPrefix;
+			}
+			break;
+		case ENUM:
+			if( scope!=STMTS_PROG ) ex("'Enum' can only appear at program scope");
+			parseEnumDecl();
+			break;
 		case DIM:
 			do{
 				toker->next();
@@ -383,6 +453,13 @@ void Parser::parseStmtSeq( StmtSeqNode *stmts, int scope, bool debug ){
 string Parser::parseTypeTag(){
 	if( toker->curr()==':' ){
 		toker->next();
+		if( toker->curr()==IDENT ){
+			string name=parseIdent();
+			while( toker->curr()=='.' && toker->lookAhead(1)==IDENT ){
+				toker->next();name+="."+parseIdent();
+			}
+			return name;
+		}
 		int typeToken=toker->curr();
 		toker->next();
 		switch( typeToken ){
@@ -399,32 +476,71 @@ string Parser::parseTypeTag(){
 	case '#':toker->next();return "#";
 	case '$':toker->next();return "$";
 	case '@':toker->next();return "@";
-	case '.':toker->next();return parseIdent();
+	case '.':{
+		toker->next();string name=parseIdent();
+		while( toker->curr()=='.' && toker->lookAhead(1)==IDENT ){
+			toker->next();name+="."+parseIdent();
+		}
+		return name;
+	}
+	}
+	return "";
+}
+
+string Parser::parseExprTypeTag(){
+	if( toker->curr()==':' ){
+		toker->next();
+		if( toker->curr()==IDENT ){
+			string name=parseIdent();
+			while( toker->curr()=='.' && toker->lookAhead(1)==IDENT ){
+				toker->next();name+="."+parseIdent();
+			}
+			return qualifyName(name);
+		}
+		int typeToken=toker->curr();
+		toker->next();
+		switch( typeToken ){
+		case BBINT:return "%";
+		case BBFLOAT:return "#";
+		case BBSTR:return "$";
+		case BBBOOL:return "%";
+		case BBVAR:return "?";
+		default:ex("type name (int, float, string, bool, or var)");
+		}
+	}
+	switch( toker->curr() ){
+	case '%':toker->next();return "%";
+	case '#':toker->next();return "#";
+	case '$':toker->next();return "$";
+	case '@':toker->next();return "@";
 	}
 	return "";
 }
 
 VarNode *Parser::parseVar(){
 	string ident=parseIdent();
-	string tag=parseTypeTag();
+	string tag=parseExprTypeTag();
 	return parseVar( ident,tag );
 }
 
 VarNode *Parser::parseVar( const string &ident,const string &tag ){
 	a_ptr<VarNode> var;
+	string name=ident;
+	if( arrayDecls.find(name)==arrayDecls.end() && arrayDecls.find(qualifyName(name))!=arrayDecls.end() ) name=qualifyName(name);
 	if( toker->curr()=='(' ){
 		toker->next();
 		a_ptr<ExprSeqNode> exprs( parseExprSeq() );
 		if( toker->curr()!=')' ) exp( "')'" );
 		toker->next();
-		var=d_new ArrayVarNode( ident,tag,exprs.release() );
-	}else var=d_new IdentVarNode( ident,tag );
+		var=d_new ArrayVarNode( name,tag,exprs.release() );
+	}else var=d_new IdentVarNode( ident,tag,namespacePrefix );
 
 	for(;;){
-		if( toker->curr()=='\\' ){
+		if( toker->curr()=='\\' || toker->curr()=='.' ){
+			if( toker->curr()=='.' && toker->lookAhead(1)==IDENT && toker->lookAhead(2)=='(' ) break;
 			toker->next();
 			string ident=parseIdent();
-			string tag=parseTypeTag();
+			string tag=parseExprTypeTag();
 			ExprNode *expr=d_new VarExprNode( var.release() );
 			var=d_new FieldVarNode( expr,ident,tag );
 		}else if( toker->curr()=='[' ){
@@ -444,7 +560,9 @@ VarNode *Parser::parseVar( const string &ident,const string &tag ){
 DeclNode *Parser::parseVarDecl( int kind,bool constant ){
 	int pos=toker->pos();
 	string ident=parseIdent();
+	if( kind==DECL_GLOBAL ) ident=qualifyName(ident);
 	string tag=parseTypeTag();
+	if( tag.size() && tag!="%" && tag!="#" && tag!="$" && tag!="@" && tag!="?" ) tag=qualifyName(tag);
 	if( kind==DECL_FIELD && tag.empty() ) tag="?";
 	DeclNode *d;
 	if( toker->curr()=='[' ){
@@ -467,8 +585,9 @@ DeclNode *Parser::parseVarDecl( int kind,bool constant ){
 
 DimNode *Parser::parseArrayDecl(){
 	int pos=toker->pos();
-	string ident=parseIdent();
+	string ident=qualifyName(parseIdent());
 	string tag=parseTypeTag();
+	if( tag.size() && tag!="%" && tag!="#" && tag!="$" && tag!="@" && tag!="?" ) tag=qualifyName(tag);
 	if( toker->curr()!='(' ) exp( "'('" );
 	toker->next();a_ptr<ExprSeqNode> exprs( parseExprSeq() );
 	if( toker->curr()!=')' ) exp( "')'" );
@@ -482,8 +601,9 @@ DimNode *Parser::parseArrayDecl(){
 
 DeclNode *Parser::parseFuncDecl(bool debug){
 	int pos=toker->pos();
-	string ident=parseIdent();
+	string ident=qualifyName(parseIdent());
 	string tag=parseTypeTag();
+	if( tag.size() && tag!="%" && tag!="#" && tag!="$" && tag!="@" && tag!="?" ) tag=qualifyName(tag);
 	if( toker->curr()!='(' ) exp( "'('" );
 	a_ptr<DeclSeqNode> params( d_new DeclSeqNode() );
 	if( toker->next()!=')' ){
@@ -506,7 +626,7 @@ DeclNode *Parser::parseFuncDecl(bool debug){
 
 DeclNode *Parser::parseStructDecl(bool modernClass){
 	int pos=toker->pos();
-	string ident=parseIdent();
+	string ident=qualifyName(parseIdent());
 	while( toker->curr()=='\n' ) toker->next();
 	a_ptr<DeclSeqNode> fields( d_new DeclSeqNode() );
 	for(;;){
@@ -530,12 +650,13 @@ DeclNode *Parser::parseStructDecl(bool modernClass){
 DeclNode *Parser::parseMethodDecl(const string &owner,bool debug){
 	int pos=toker->pos();
 	string method;
-	if(toker->curr()==BBNEW){ method=toker->text();toker->next(); }
+	if(toker->curr()==BBNEW){ method="New";toker->next(); }
 	else method=parseIdent();
 	string tag=parseTypeTag();
+	if( tag.size() && tag!="%" && tag!="#" && tag!="$" && tag!="@" && tag!="?" ) tag=qualifyName(tag);
 	if( toker->curr()!='(' ) exp( "'('" );
 	a_ptr<DeclSeqNode> params(d_new DeclSeqNode());
-	params->push_back(d_new VarDeclNode("Self",owner,DECL_PARAM,false,0));
+	params->push_back(d_new VarDeclNode("self",owner,DECL_PARAM,false,0));
 	if( toker->next()!=')'){
 		for(;;){
 			params->push_back(parseVarDecl(DECL_PARAM,false));
@@ -590,6 +711,87 @@ ExprSeqNode *Parser::parseExprSeq(){
 		toker->next();opt=false;
 	}
 	return exprs.release();
+}
+
+void Parser::parseEnumDecl(){
+	toker->next();
+	string ident=qualifyName(parseIdent());
+	while( toker->curr()=='\n' ) toker->next();
+	parseChar('{');
+	int value=0;
+	for(;;){
+		while( toker->curr()=='\n' ) toker->next();
+		if( toker->curr()=='}' ) break;
+		string member=parseIdent();
+		if( toker->curr()=='=' ){
+			toker->next();
+			bool negative=false;
+			if( toker->curr()=='-' ){ negative=true;toker->next(); }
+			if( toker->curr()!=INTCONST ) exp("integer enum value");
+			value=atoi(toker->text().c_str());
+			if( negative ) value=-value;
+			toker->next();
+		}
+		string enumValue=ident+"_"+member;
+		consts->push_back(d_new VarDeclNode(enumValue,"%",DECL_GLOBAL,true,d_new IntConstNode(value)));
+		++value;
+		if( toker->curr()==',' ) toker->next();
+		else if( toker->curr()!='}' && toker->curr()!='\n' ) exp("',' or '}'");
+	}
+	parseChar('}');
+	while( toker->curr()=='\n' ) toker->next();
+	enumNames.insert(ident);
+	int look=toker->curr();
+	if( look==ENDENUM ) toker->next();
+}
+
+ExprNode *Parser::parseInterpolatedString( const string &token ){
+	string body=token.size()>=3 ? token.substr(2,token.size()-3) : string();
+	a_ptr<ExprNode> result;
+	string literal;
+	for( int k=0;k<body.size(); ){
+		if( body[k]=='{' && k+1<body.size() && body[k+1]=='{' ){
+			literal+='{';k+=2;continue;
+		}
+		if( body[k]=='}' && k+1<body.size() && body[k+1]=='}' ){
+			literal+='}';k+=2;continue;
+		}
+		if( body[k]!='{' ){
+			literal+=body[k++];continue;
+		}
+		if( literal.size() ){
+			ExprNode *part=d_new StringConstNode(literal);
+			result=result ? static_cast<ExprNode*>(d_new ArithExprNode('+',result.release(),part)) : part;
+			literal.clear();
+		}
+		int begin=++k,depth=1;
+		while( k<body.size() && depth ){
+			if( body[k]=='{' ) ++depth;
+			else if( body[k]=='}' ) --depth;
+			if( depth ) ++k;
+		}
+		if( depth ) ex("Unclosed interpolation expression");
+		string source=body.substr(begin,k-begin);
+		++k;
+		istringstream input(source);
+		Toker fragment(input);
+		Toker *old=toker;toker=&fragment;
+		ExprNode *value=0;
+		try{
+			value=parseExpr(false);
+			while( toker->curr()=='\n' ) toker->next();
+			if( toker->curr()!=EOF ) exp("end of interpolation expression");
+		}catch(...){ toker=old;throw; }
+		toker=old;
+		value=d_new CastNode(value,Type::string_type);
+		result=result ? static_cast<ExprNode*>(d_new ArithExprNode('+',result.release(),value)) : value;
+	}
+	if( literal.size() ){
+		ExprNode *part=d_new StringConstNode(literal);
+		result=result ? static_cast<ExprNode*>(d_new ArithExprNode('+',result.release(),part)) : part;
+	}
+	if( !result ) result=d_new StringConstNode("");
+	return result.release();
 }
 
 ExprNode *Parser::parseExpr( bool opt ){
@@ -759,6 +961,19 @@ ExprNode *Parser::parsePrimary( bool opt ){
 		break;
 	case BBNEW:
 		toker->next();t=parseIdent();
+		while( toker->curr()=='.' && toker->lookAhead(1)==IDENT ){
+			toker->next();t+="."+parseIdent();
+		}
+		{
+			string elementIdent;
+			if( toker->curr()=='<' ){
+				toker->next();elementIdent=parseIdent();
+				while( toker->curr()=='.' && toker->lookAhead(1)==IDENT ){
+					toker->next();elementIdent+="."+parseIdent();
+				}
+				elementIdent=qualifyName(elementIdent);parseChar('>');
+			}
+			if( t!="list" ) t=qualifyName(t);
 		{
 			a_ptr<ExprSeqNode> args(d_new ExprSeqNode());
 		if( toker->curr()=='(' ){
@@ -769,7 +984,8 @@ ExprNode *Parser::parsePrimary( bool opt ){
 			}
 			toker->next();
 		}
-		result=d_new NewNode( t,args.release() );
+		result=d_new NewNode( t,args.release(),elementIdent );
+		}
 		}
 		break;
 	case FIRST:
@@ -797,6 +1013,11 @@ ExprNode *Parser::parsePrimary( bool opt ){
 		result=d_new StringConstNode( t.substr( 1,t.size()-2 ) );
 		toker->next();
 		break;
+	case INTERPSTRING:
+		t=toker->text();
+		result=parseInterpolatedString(t);
+		toker->next();
+		break;
 	case BINCONST:
 		n=0;t=toker->text();
 		for( k=1;k<t.size();++k ) n=(n<<1)|(t[k]=='1');
@@ -822,19 +1043,44 @@ ExprNode *Parser::parsePrimary( bool opt ){
 		result=d_new IntConstNode( 0 );
 		toker->next();break;
 	case IDENT:
-		ident=toker->text();
-		toker->next();tag=parseTypeTag();
-		if( toker->curr()=='(' && arrayDecls.find(ident)==arrayDecls.end() ){
+		ident=parseIdent();
+		tag=parseExprTypeTag();
+		if( toker->curr()=='.' && toker->lookAhead(2)=='(' ){
+			toker->next();string member=parseIdent();
+			toker->next();
+			a_ptr<ExprSeqNode> args(parseExprSeq());
+			if( toker->curr()!=')' ) exp("')'");
+			toker->next();
+			string prefix=namespaceNames.find(ident)!=namespaceNames.end() ? ident : qualifyName(ident);
+			if( namespaceNames.find(prefix)!=namespaceNames.end() )
+				result=d_new CallNode(qualifyName(ident+"."+member),"",args.release());
+			else
+				result=d_new MemberCallNode(d_new VarExprNode(d_new IdentVarNode(ident,tag,namespacePrefix)),member,args.release());
+		}else if( toker->curr()=='.' &&
+			(enumNames.find(ident)!=enumNames.end() || enumNames.find(qualifyName(ident))!=enumNames.end()) ){
+			toker->next();string member=parseIdent();
+			string enumIdent=enumNames.find(ident)!=enumNames.end() ? ident : qualifyName(ident);
+			result=d_new VarExprNode(d_new IdentVarNode(enumIdent+"_"+member,"%"));
+		}else if( toker->curr()=='.' && tolower(toker->textAhead(1))=="count" ){
+			toker->next();string member=parseIdent();
+			result=d_new MemberPropertyNode(d_new VarExprNode(d_new IdentVarNode(ident,tag,namespacePrefix)),member);
+		}else if( toker->curr()=='(' && arrayDecls.find(qualifyName(ident))==arrayDecls.end() ){
 			//must be a func
 			toker->next();
 			a_ptr<ExprSeqNode> exprs( parseExprSeq() );
 			if( toker->curr()!=')' ) exp( "')'" );
 			toker->next();
-			result=d_new CallNode( ident,tag,exprs.release() );
+			result=d_new CallNode( qualifyName(ident),tag,exprs.release() );
 		}else{
 			//must be a var
 			VarNode *var=parseVar( ident,tag );
-			result=d_new VarExprNode( var );
+			if( toker->curr()=='.' && toker->lookAhead(2)=='(' ){
+				toker->next();string member=parseIdent();toker->next();
+				a_ptr<ExprSeqNode> args(parseExprSeq());
+				if( toker->curr()!=')' ) exp("')'");
+				toker->next();
+				result=d_new MemberCallNode(d_new VarExprNode(var),member,args.release());
+			}else result=d_new VarExprNode( var );
 		}
 		break;
 	default:

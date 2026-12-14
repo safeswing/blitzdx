@@ -43,8 +43,10 @@ struct SurfaceState{
 	ComPtr<ID3D12Fence> fence;
 	UINT64 fenceValues[FrameCount];
 	HANDLE fenceEvent;
+	UINT64 nextFenceValue;
 	UINT rtvStride;
 	int width,height;
+	int pendingWidth,pendingHeight;
 	struct nk_context *context;
 	vector<char> text;
 	string lastSyncedText;
@@ -54,6 +56,7 @@ struct SurfaceState{
 	bool initialized;
 	bool compactChrome;
 	bool reloadEditorNextFrame;
+	bool rendering,resizePending;
 	bool aboutOpen,settingsOpen;
 	bool rendererOpen,commandLineOpen,findOpen,findReplaceMode;
 	bool developerOpen,developerAuthenticated;
@@ -64,7 +67,7 @@ struct SurfaceState{
 	nk_bool optionAssociation,optionDirectSave,optionProfiling,optionNavigatorIcons;
 	int optionBackups;
 	string settingsError;
-	SurfaceState(MainFrame *owner):frame(owner),fenceEvent(0),rtvStride(0),width(0),height(0),context(0),text(TextLimit+1),textLength(0),activeTab(-1),focusEditor(false),initialized(false),compactChrome(false),reloadEditorNextFrame(false),aboutOpen(false),settingsOpen(false),rendererOpen(false),commandLineOpen(false),findOpen(false),findReplaceMode(false),developerOpen(false),developerAuthenticated(false),alertOpen(false),findMatchCase(false),findWholeWord(false),findPointCursor(true),rendererDX12(nk_true),optionAssociation(prefs.registerBBFileAssociation),optionDirectSave(prefs.saveDirectToBB),optionProfiling(prefs.debuggerProfilingEnabled),optionNavigatorIcons(prefs.navigatorUseIcons),optionBackups(prefs.edit_backup){
+	SurfaceState(MainFrame *owner):frame(owner),fenceEvent(0),nextFenceValue(0),rtvStride(0),width(0),height(0),pendingWidth(0),pendingHeight(0),context(0),text(TextLimit+1),textLength(0),activeTab(-1),focusEditor(false),initialized(false),compactChrome(false),reloadEditorNextFrame(false),rendering(false),resizePending(false),aboutOpen(false),settingsOpen(false),rendererOpen(false),commandLineOpen(false),findOpen(false),findReplaceMode(false),developerOpen(false),developerAuthenticated(false),alertOpen(false),findMatchCase(false),findWholeWord(false),findPointCursor(true),rendererDX12(nk_true),optionAssociation(prefs.registerBBFileAssociation),optionDirectSave(prefs.saveDirectToBB),optionProfiling(prefs.debuggerProfilingEnabled),optionNavigatorIcons(prefs.navigatorUseIcons),optionBackups(prefs.edit_backup){
 		memset(fenceValues,0,sizeof(fenceValues));memset(commandLineText,0,sizeof(commandLineText));memset(findText,0,sizeof(findText));memset(replaceText,0,sizeof(replaceText));memset(developerPassword,0,sizeof(developerPassword));text[0]=0;
 	}
 	~SurfaceState(){
@@ -294,13 +297,64 @@ static bool initialize(SurfaceState *s,HWND hwnd){
 	nk_d3d12_font_stash_end(s->commandList.Get());
 	if(FAILED(s->commandList->Close())) return false;
 	ID3D12CommandList *lists[]={s->commandList.Get()};s->queue->ExecuteCommandLists(1,lists);
+	s->fenceValues[0]=++s->nextFenceValue;
+	if(FAILED(s->queue->Signal(s->fence.Get(),s->fenceValues[0]))) return false;
 	s->initialized=true;
 	nk_input_begin(s->context);
 	return true;
 }
 
 static void waitFrame(SurfaceState *s,UINT index){
-	UINT64 value=s->fenceValues[index];if(s->fence->GetCompletedValue()<value){s->fence->SetEventOnCompletion(value,s->fenceEvent);WaitForSingleObject(s->fenceEvent,INFINITE);}
+	UINT64 value=s->fenceValues[index];if(value&&s->fence->GetCompletedValue()<value){s->fence->SetEventOnCompletion(value,s->fenceEvent);WaitForSingleObject(s->fenceEvent,INFINITE);}
+}
+
+static bool waitForGPU(SurfaceState *s){
+	if(!s||!s->queue||!s->fence||!s->fenceEvent) return false;
+	UINT64 value=s->nextFenceValue;
+	if(!value){
+		value=++s->nextFenceValue;
+		if(FAILED(s->queue->Signal(s->fence.Get(),value))) return false;
+	}
+	if(s->fence->GetCompletedValue()>=value) return true;
+	if(FAILED(s->fence->SetEventOnCompletion(value,s->fenceEvent))) return false;
+	return WaitForSingleObject(s->fenceEvent,INFINITE)==WAIT_OBJECT_0;
+}
+
+static bool createSurfaceTargets(SurfaceState *s){
+	D3D12_CPU_DESCRIPTOR_HANDLE handle=s->rtvHeap->GetCPUDescriptorHandleForHeapStart();
+	for(UINT i=0;i<FrameCount;++i){
+		if(FAILED(s->swapChain->GetBuffer(i,IID_PPV_ARGS(&s->targets[i])))){
+			for(UINT release=0;release<FrameCount;++release) s->targets[release].Reset();
+			return false;
+		}
+		s->device->CreateRenderTargetView(s->targets[i].Get(),0,handle);
+		handle.ptr+=s->rtvStride;
+	}
+	return true;
+}
+
+static bool resizeSurface(SurfaceState *s,int width,int height){
+	if(!s||!s->swapChain||width<=0||height<=0) return false;
+	if(width==s->width&&height==s->height) return true;
+	if(!waitForGPU(s)) return false;
+	for(UINT i=0;i<FrameCount;++i) s->targets[i].Reset();
+	HRESULT result=s->swapChain->ResizeBuffers(FrameCount,width,height,DXGI_FORMAT_R8G8B8A8_UNORM,0);
+	if(FAILED(result)){
+		DXGI_SWAP_CHAIN_DESC1 desc={};
+		if(SUCCEEDED(s->swapChain->GetDesc1(&desc))){
+			s->width=(int)desc.Width;s->height=(int)desc.Height;
+			if(createSurfaceTargets(s)) nk_d3d12_resize(s->width,s->height);
+		}
+		char message[128];sprintf_s(message,"BlitzDX IDE: Nuklear swap-chain resize failed (0x%08lX).\n",(unsigned long)result);OutputDebugStringA(message);
+		return false;
+	}
+	s->width=width;s->height=height;
+	if(!createSurfaceTargets(s)){
+		OutputDebugStringA("BlitzDX IDE: Could not reacquire Nuklear swap-chain buffers after resize.\n");
+		return false;
+	}
+	nk_d3d12_resize(width,height);
+	return true;
 }
 
 static void loadEditor(SurfaceState *s){
@@ -475,7 +529,10 @@ static void render(SurfaceState *s){
 	D3D12_CPU_DESCRIPTOR_HANDLE rtv=s->rtvHeap->GetCPUDescriptorHandleForHeapStart();rtv.ptr+=index*s->rtvStride;s->commandList->OMSetRenderTargets(1,&rtv,FALSE,0);
 	const float clear[]={0.075f,0.085f,0.105f,1};s->commandList->ClearRenderTargetView(rtv,clear,0,0);
 	nk_d3d12_render(s->commandList.Get(),NK_ANTI_ALIASING_ON);
-	barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_PRESENT;s->commandList->ResourceBarrier(1,&barrier);s->commandList->Close();ID3D12CommandList *lists[]={s->commandList.Get()};s->queue->ExecuteCommandLists(1,lists);s->swapChain->Present(1,0);s->fenceValues[index]=s->fence->GetCompletedValue()+1;s->queue->Signal(s->fence.Get(),s->fenceValues[index]);
+	barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_PRESENT;s->commandList->ResourceBarrier(1,&barrier);s->commandList->Close();ID3D12CommandList *lists[]={s->commandList.Get()};s->queue->ExecuteCommandLists(1,lists);s->swapChain->Present(1,0);
+	UINT64 fenceValue=s->nextFenceValue+1;
+	if(SUCCEEDED(s->queue->Signal(s->fence.Get(),fenceValue))){s->nextFenceValue=fenceValue;s->fenceValues[index]=fenceValue;}
+	else OutputDebugStringA("BlitzDX IDE: Could not signal the Nuklear frame fence.\n");
 }
 
 static LRESULT CALLBACK surfaceProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
@@ -486,9 +543,23 @@ static LRESULT CALLBACK surfaceProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
 	switch(msg){
 	case WM_CREATE:if(!initialize(s,hwnd)) return -1;SetTimer(hwnd,1,16,0);return 0;
 	case WM_NUKLEAR_COMMAND:if(s){command(s,(UINT)wp);return 0;}break;
-	case WM_SIZE:if(s&&s->swapChain&&wp!=SIZE_MINIMIZED){s->width=LOWORD(lp);s->height=HIWORD(lp);for(int i=0;i<FrameCount;++i)s->targets[i].Reset();s->swapChain->ResizeBuffers(FrameCount,s->width,s->height,DXGI_FORMAT_R8G8B8A8_UNORM,0);D3D12_CPU_DESCRIPTOR_HANDLE h=s->rtvHeap->GetCPUDescriptorHandleForHeapStart();for(int i=0;i<FrameCount;++i){s->swapChain->GetBuffer(i,IID_PPV_ARGS(&s->targets[i]));s->device->CreateRenderTargetView(s->targets[i].Get(),0,h);h.ptr+=s->rtvStride;}nk_d3d12_resize(s->width,s->height);}return 0;
-	case WM_TIMER:if(s&&s->initialized&&IsWindowEnabled(GetParent(hwnd))){if(s->reloadEditorNextFrame){loadEditor(s);s->reloadEditorNextFrame=false;}nk_input_end(s->context);draw(s);render(s);nk_input_begin(s->context);}return 0;
-	case WM_DESTROY:KillTimer(hwnd,1);delete s;return 0;
+	case WM_SIZE:
+		if(s&&s->swapChain&&wp!=SIZE_MINIMIZED){
+			int width=LOWORD(lp),height=HIWORD(lp);
+			if(width>0&&height>0){
+				if(s->rendering){s->pendingWidth=width;s->pendingHeight=height;s->resizePending=true;}
+				else resizeSurface(s,width,height);
+			}
+		}
+		return 0;
+	case WM_TIMER:
+		if(s&&s->initialized&&IsWindowEnabled(GetParent(hwnd))){
+			if(s->reloadEditorNextFrame){loadEditor(s);s->reloadEditorNextFrame=false;}
+			s->rendering=true;nk_input_end(s->context);draw(s);render(s);nk_input_begin(s->context);s->rendering=false;
+			if(s->resizePending){int width=s->pendingWidth,height=s->pendingHeight;s->resizePending=false;resizeSurface(s,width,height);}
+		}
+		return 0;
+	case WM_DESTROY:if(s){KillTimer(hwnd,1);waitForGPU(s);delete s;}return 0;
 	case WM_ERASEBKGND:return 1;
 	}
 	return DefWindowProc(hwnd,msg,wp,lp);
