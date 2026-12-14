@@ -135,7 +135,7 @@ void Animator::beginTrans(){
 }
 
 void Animator::setAnimTime( float time,int seq ){
-	if( seq<0 || seq>_seqs.size() ) return;
+	if( seq<0 || seq>=_seqs.size() ) return;
 
 	_mode=0;
 	_speed=0;
@@ -143,7 +143,9 @@ void Animator::setAnimTime( float time,int seq ){
 	_seq_len=_seqs[_seq].frames;
 
 	//Ok, mod the anim time!
-	if (time < 0 || time > _seq_len) {
+	if( _seq_len<=0 ){
+		_time=0;
+	}else if (time < 0 || time > _seq_len) {
 		_time = fmod(time, _seq_len);
 		if (time < 0) { _time += +_seq_len; }
 	}

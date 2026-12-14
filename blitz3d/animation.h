@@ -15,9 +15,9 @@ public:
 
 	Animation &operator=( const Animation &t );
 
-	void setScaleKey( int frame,const Vector &q );
-	void setPositionKey( int frame,const Vector &p );
-	void setRotationKey( int frame,const Quat &q );
+	void setScaleKey( int frame,const Vector &q,bool step=false );
+	void setPositionKey( int frame,const Vector &p,bool step=false );
+	void setRotationKey( int frame,const Quat &q,bool step=false );
 
 	int numScaleKeys()const;
 	int numRotationKeys()const;

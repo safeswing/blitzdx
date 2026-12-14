@@ -15,6 +15,7 @@
 #include "../blitz3d/loader_x.h"
 #include "../blitz3d/loader_3ds.h"
 #include "../blitz3d/loader_b3d.h"
+#include "../blitz3d/GLBLoader.h"
 #include "../blitz3d/md2model.h"
 #include "../blitz3d/q3bspmodel.h"
 #include "../blitz3d/meshutil.h"
@@ -54,6 +55,7 @@ extern float stats3d[10];
 static Loader_X loader_x;
 static Loader_3DS loader_3ds;
 static Loader_B3D loader_b3d;
+static GLBLoader loader_glb;
 
 static map<string,Transform> loader_mat_map;
 
@@ -133,6 +135,7 @@ static Entity *loadEntity( string t,int hint ){
 	if( ext=="x" ) l=&loader_x;
 	else if( ext=="3ds" ) l=&loader_3ds;
 	else if( ext=="b3d" ) l=&loader_b3d;
+	else if( ext=="glb" || ext=="gltf" ) l=&loader_glb;
 	else return 0;
 
 	const Transform &conv=loader_mat_map[ext];
@@ -2016,6 +2019,9 @@ void blitz3d_open(){
 	loader_mat_map.clear();
 	loader_mat_map["x"]=Transform();
 	loader_mat_map["3ds"]=Transform(Matrix(Vector(1,0,0),Vector(0,0,1),Vector(0,1,0)));
+	Transform gltfConversion(Matrix(Vector(1,0,0),Vector(0,1,0),Vector(0,0,-1)));
+	loader_mat_map["glb"]=gltfConversion;
+	loader_mat_map["gltf"]=gltfConversion;
 	listener=0;
 	stats_mode=false;
 }
@@ -2097,8 +2103,8 @@ void blitz3d_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "BrushBlend%brush%blend",bbBrushBlend );
 	rtSym( "BrushFX%brush%fx",bbBrushFX );
 
-	rtSym( "%LoadMesh$file%parent=0",bbLoadMesh );
-	rtSym( "%LoadAnimMesh$file%parent=0",bbLoadAnimMesh );
+	rtSym( "@LoadMesh$file@parent=0",bbLoadMesh );
+	rtSym( "@LoadAnimMesh$file@parent=0",bbLoadAnimMesh );
 	rtSym( "%LoadAnimSeq%entity$file",bbLoadAnimSeq );
 
 	rtSym( "%CreateMesh%parent=0",bbCreateMesh );

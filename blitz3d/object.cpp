@@ -1,8 +1,21 @@
 
 #include "std.h"
 #include "object.h"
+#include "meshmodel.h"
 
 extern gxRuntime *gx_runtime;
+
+static void bindCopiedSkeletons( Entity *entity,Animator *animator ){
+	if( !entity || !animator ) return;
+	if( Model *model=entity->getModel() ){
+		if( MeshModel *mesh=model->getMeshModel() ){
+			if( mesh->hasBones() ){
+				mesh->setSkeletonAnimator(animator);
+			}
+		}
+	}
+	for( Entity *child=entity->children();child;child=child->successor() ) bindCopiedSkeletons(child,animator);
+}
 
 Object::Object():
 order(0),animator(0),last_copy(0),
@@ -31,7 +44,10 @@ Object *Object::copy(){
 		Object *cpy=e->getObject()->copy();
 		cpy->setParent( last_copy );
 	}
-	if( animator ) last_copy->setAnimator( d_new Animator( animator ) );
+	if( animator ){
+		last_copy->setAnimator( d_new Animator( animator ) );
+		bindCopiedSkeletons(last_copy,last_copy->getAnimator());
+	}
 	return last_copy;
 }
 

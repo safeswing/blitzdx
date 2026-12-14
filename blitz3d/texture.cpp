@@ -56,6 +56,15 @@ struct Texture::Rep{
 		memset( &matrix,0,sizeof( matrix ) );
 	}
 
+	Rep( int w,int h,int flags,const unsigned *pixels ):
+	ref_cnt(1),cached_tex( w,h,flags,pixels ),
+	tex_blend(gxScene::BLEND_MULTIPLY),tex_flags(0),
+	sx(1),sy(1),tx(0),ty(0),rot(0),mat_used(false){
+		tex_frames=cached_tex.getFrames();
+		transparent=(flags & gxCanvas::CANVAS_TEX_ALPHA) && !(flags & gxCanvas::CANVAS_TEX_MASK);
+		memset( &matrix,0,sizeof( matrix ) );
+	}
+
 	Rep( const string &f,int flags,int w,int h,int first,int cnt ):
 	ref_cnt(1),cached_tex( f,flags,w,h,first,cnt ),
 	tex_blend(gxScene::BLEND_MULTIPLY),tex_flags(0),
@@ -95,6 +104,12 @@ Texture::Texture( int w,int h,int flags,int cnt ){
 	flags|=gxCanvas::CANVAS_TEXTURE;
 	if( flags & gxCanvas::CANVAS_TEX_MASK ) flags|=gxCanvas::CANVAS_TEX_RGB|gxCanvas::CANVAS_TEX_ALPHA;
 	rep=d_new Rep( w,h,flags,cnt );
+}
+
+Texture::Texture( int w,int h,int flags,const unsigned *pixels ){
+	flags|=gxCanvas::CANVAS_TEXTURE|gxCanvas::CANVAS_NONDISPLAY;
+	if( flags & gxCanvas::CANVAS_TEX_MASK ) flags|=gxCanvas::CANVAS_TEX_RGB|gxCanvas::CANVAS_TEX_ALPHA;
+	rep=d_new Rep( w,h,flags,pixels );
 }
 
 Texture::Texture( const Texture &t ):

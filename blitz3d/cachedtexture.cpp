@@ -27,6 +27,23 @@ struct CachedTexture::Rep{
 		}
 	}
 
+	Rep( int w,int h,int flags,const unsigned *pixels ):
+	ref_cnt(1),flags(flags),w(w),h(h),first(0){
+		++active_texs;
+		if( w<=0 || h<=0 || !pixels ) return;
+		gxCanvas *canvas=gx_graphics->createCanvas(w,h,flags);
+		if( !canvas ) return;
+		if( !canvas->lock() ){
+			gx_graphics->freeCanvas(canvas);
+			return;
+		}
+		for( int y=0;y<h;++y ){
+			for( int x=0;x<w;++x ) canvas->setPixelFast(x,y,pixels[(size_t)y*(size_t)w+(size_t)x]);
+		}
+		canvas->unlock();
+		frames.push_back(canvas);
+	}
+
 	Rep( const string &f,int flags,int w,int h,int first,int cnt ):
 	ref_cnt(1),file(f),flags(flags),w(w),h(h),first(first){
 		++active_texs;
@@ -106,6 +123,10 @@ CachedTexture::Rep *CachedTexture::findRep( const string &f,int flags,int w,int 
 
 CachedTexture::CachedTexture( int w,int h,int flags,int cnt ):
 rep(d_new Rep(w,h,flags,cnt)){
+}
+
+CachedTexture::CachedTexture( int w,int h,int flags,const unsigned *pixels ):
+rep(d_new Rep(w,h,flags,pixels)){
 }
 
 CachedTexture::CachedTexture( const string &f_,int flags,int w,int h,int first,int cnt ){

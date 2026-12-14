@@ -7,6 +7,7 @@
 class CachedTexture{
 public:
 	CachedTexture( int w,int h,int flags,int cnt );
+	CachedTexture( int w,int h,int flags,const unsigned *pixels );
 	CachedTexture( const string &f,int flags,int w,int h,int first,int cnt );
 	CachedTexture( const CachedTexture &t );
 	~CachedTexture();

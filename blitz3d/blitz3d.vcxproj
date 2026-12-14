@@ -252,6 +252,7 @@
     <ClCompile Include="entity.cpp" />
     <ClCompile Include="frustum.cpp" />
     <ClCompile Include="geom.cpp" />
+    <ClCompile Include="GLBLoader.cpp" />
     <ClCompile Include="light.cpp" />
     <ClCompile Include="listener.cpp" />
     <ClCompile Include="loader_3ds.cpp" />
@@ -293,6 +294,8 @@
     <ClInclude Include="entity.h" />
     <ClInclude Include="frustum.h" />
     <ClInclude Include="geom.h" />
+    <ClInclude Include="GLBLoader.h" />
+    <ClInclude Include="cgltf.h" />
     <ClInclude Include="light.h" />
     <ClInclude Include="listener.h" />
     <ClInclude Include="loader_3ds.h" />
