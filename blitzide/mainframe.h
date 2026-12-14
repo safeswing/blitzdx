@@ -20,9 +20,29 @@ public:
 	void nuklearSetText(const string &text,int cursor);
 	void nuklearSetSelection(int cursor,int selectionStart,int selectionEnd);
 	int nuklearTextCursor();
+	void nuklearTextSelection(int &start,int &end);
+	string nuklearFindText();
+	string nuklearReplaceText();
+	bool nuklearPerformFind(const string &text,bool matchCase,bool wholeWord,bool pointCursor);
+	bool nuklearPerformReplace(const string &text,const string &replacement,bool matchCase,bool wholeWord,bool pointCursor);
+	void nuklearApplyRenderer(const string &renderer);
+	void nuklearApplyCommandLine(const string &commandLine);
+	bool nuklearDeveloperLogin(const string &password,string &errorMessage);
+	void setNuklearOperationStatus(const string &status);
+	void showNuklearAlert(const string &title,const string &message);
+	bool nuklearAlertPending()const;
+	string nuklearAlertTitle()const;
+	string nuklearAlertMessage()const;
+	void clearNuklearAlert();
+	bool nuklearCloseConfirmationPending()const;
+	string nuklearCloseConfirmationText()const;
+	void resolveNuklearCloseConfirmation(int response);
+	bool nuklearPublishConfirmationPending()const;
 	string nuklearStatus();
 	void nuklearSelectTab(int index);
 	void syncNuklearPane();
+	void setNuklearMenuPopup(bool open);
+	bool applyNuklearIDEOptions(bool registerAssociation,bool directSave,bool profiling,bool navigatorIcons,int backups,string &errorMessage);
 
 	DECLARE_DYNAMIC( MainFrame )
 	DECLARE_MESSAGE_MAP()
@@ -84,6 +104,8 @@ public:
 	afx_msg void ctrlShiftTab();
 	afx_msg void escape();
 	afx_msg void OnActivate( UINT state,CWnd *other,BOOL min );
+	afx_msg LRESULT OnNuklearCloseResponse(WPARAM response,LPARAM);
+	afx_msg LRESULT OnNuklearPublishResponse(WPARAM response,LPARAM);
 
 private:
 	Tabber tabber;
@@ -103,12 +125,19 @@ private:
 
 	bool exit_flag;
 	HWND nuklearSurface;
+	bool nuklearMenuPopup;
+	bool compilerBusy,nuklearAlertOpen;
+	bool closeConfirmOpen,pendingExit,pendingCloseAll;
+	bool publishConfirmOpen;
+	int closeConfirmIndex;
+	string operationStatus,alertTitle,alertMessage;
 
 	void insertRecent( const string &f );
 	void applyNavigatorToolbarStyle();
 	void newed( const string &t );
 	bool open( const string &f );
 	bool close( int n );
+	void closeNow( int n );
 	bool save( int n );
 
 	void compile( const string &cmd );

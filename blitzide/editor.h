@@ -6,7 +6,6 @@
 #include "funclist.h"
 
 class Editor;
-class FindReplaceDialog;
 
 class EditorListener{
 public:
@@ -29,12 +28,10 @@ public:
 	void paste();
 	void find();
 	void replace();
-	bool canFind();
 	bool findNext( bool wrap );
-	bool performFind( const string &text,bool matchCase,bool wholeWord,bool pointCursor,bool wrap );
+	bool performFind( const string &text,bool matchCase,bool wholeWord,bool pointCursor,bool wrap,bool showMessage=true );
 	bool performReplaceNext( const string &text,const string &replacement,
-	                         bool matchCase,bool wholeWord,bool pointCursor );
-	void findDialogClosed( FindReplaceDialog *dialog );
+	                         bool matchCase,bool wholeWord,bool pointCursor,bool showMessage=true );
 	string getFindText()const{ return findTextBuffer; }
 	string getReplaceText()const{ return replaceTextBuffer; }
 	void print();
@@ -53,11 +50,13 @@ public:
 	void setPlainText( const string &text,int cursor,int selectionStart,int selectionEnd );
 	void setTextSelection(int cursor,int selectionStart,int selectionEnd);
 	int getTextCursor();
+	void getTextSelection(int &start,int &end);
 	void getCursor( int *row,int *col );
 	bool canCutCopy();
 	bool canPaste();
 
 	static void addKeyword( const string &s );
+	static bool isKeyword( const string &s );
 
 DECLARE_DYNAMIC( Editor )
 DECLARE_MESSAGE_MAP()
@@ -82,7 +81,6 @@ private:
 	EditorListener *listener;
 
 	string name;
-	FindReplaceDialog *finder;
 	string findTextBuffer,replaceTextBuffer;
 	long selStart,selEnd;
 	int findFlags,d_c;

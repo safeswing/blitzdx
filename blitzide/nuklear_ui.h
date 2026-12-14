@@ -3,10 +3,15 @@
 
 #include <windows.h>
 
+#define WM_NUKLEAR_COMMAND (WM_APP+0x3D1)
+#define WM_NUKLEAR_CLOSE_RESPONSE (WM_APP+0x3D2)
+#define WM_NUKLEAR_PUBLISH_RESPONSE (WM_APP+0x3D3)
+
 class MainFrame;
 
 HWND CreateNuklearSurface(HWND parent,MainFrame *frame);
 void ResizeNuklearSurface(HWND surface,int width,int height);
 void DestroyNuklearSurface(HWND surface);
+void PostNuklearCommand(HWND surface,UINT command);
 
 #endif

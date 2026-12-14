@@ -4,7 +4,6 @@
 #include "blitzide.h"
 #include "mainframe.h"
 #include "prefs.h"
-#include "about.h"
 #include "libs.h"
 #include "BBRegisterDX.h"
 

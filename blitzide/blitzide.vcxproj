@@ -253,10 +253,7 @@ copy /Y "$(ProjectDir)ide_toolbar.bmp" "$(OutDir)cfg\ide_toolbar.bmp"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="about.cpp" />
     <ClCompile Include="BBRegisterDX.cpp" />
-    <ClCompile Include="BlitzIDEOptions.cpp" />
-    <ClCompile Include="findreplace.cpp" />
     <ClCompile Include="SaveBB_BAK.cpp" />
     <ClCompile Include="blitzide.cpp" />
     <ClCompile Include="editor.cpp" />
@@ -287,9 +284,7 @@ copy /Y "$(ProjectDir)ide_toolbar.bmp" "$(OutDir)cfg\ide_toolbar.bmp"</Command>
     <ClInclude Include="nuklear\nuklear_d3d12_pixel_shader.h" />
     <ClInclude Include="nuklear\nuklear_d3d12_vertex_shader.h" />
     <ClInclude Include="nuklear_ui.h" />
-    <ClInclude Include="about.h" />
     <ClInclude Include="BBRegisterDX.h" />
-    <ClInclude Include="BlitzIDEOptions.h" />
     <ClInclude Include="SaveBB_BAK.h" />
     <ClInclude Include="blitzide.h" />
     <ClInclude Include="editor.h" />
@@ -321,6 +316,10 @@ copy /Y "$(ProjectDir)ide_toolbar.bmp" "$(OutDir)cfg\ide_toolbar.bmp"</Command>
   <ImportGroup Label="ExtensionTargets">
     <Import Project="..\packages\Microsoft.Direct3D.D3D12.1.620.2\build\native\Microsoft.Direct3D.D3D12.targets" Condition="Exists('..\packages\Microsoft.Direct3D.D3D12.1.620.2\build\native\Microsoft.Direct3D.D3D12.targets')" />
   </ImportGroup>
+  <Target Name="CopyBlitzIDEHelpPages" AfterTargets="Build">
+    <MakeDir Directories="$(OutDir)help" />
+    <Copy SourceFiles="$(ProjectDir)help\index.html;$(ProjectDir)help\credits.html" DestinationFolder="$(OutDir)help" />
+  </Target>
   <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
     <PropertyGroup>
       <ErrorText>This project references NuGet package(s) that are missing on this computer. Use NuGet Package Restore to download them.  For more information, see http://go.microsoft.com/fwlink/?LinkID=322105. The missing file is {0}.</ErrorText>

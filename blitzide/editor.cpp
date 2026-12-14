@@ -2,7 +2,7 @@
 #include "stdafx.h"
 #include "blitzide.h"
 #include "editor.h"
-#include "findreplace.h"
+#include "resource.h"
 
 static bool locked;
 
@@ -81,7 +81,7 @@ DWORD CALLBACK Editor::streamOut( DWORD_PTR cookie,LPBYTE buff,LONG cnt,LONG *do
 
 Editor::Editor( EditorListener *l ):
 listener(l),sizing(false),tabber_width(170),
-fmtBusy(false),finder(0),selStart(0),selEnd(0),
+fmtBusy(false),selStart(0),selEnd(0),
 findFlags(0),d_c(0),findPosition(0),findPositionValid(false),
 findPointCursor(false),lastObservedSelectionStart(0),lastObservedSelectionEnd(0),
 observedSelectionValid(false),lineToFmt(-1){
@@ -92,11 +92,6 @@ observedSelectionValid(false),lineToFmt(-1){
 }
 
 Editor::~Editor(){
-	if( finder ){
-		finder->detachEditor();
-		if( finder->GetSafeHwnd() ) finder->DestroyWindow();
-		finder=0;
-	}
 }
 
 void Editor::applyEditorColors(){
@@ -364,6 +359,7 @@ void Editor::setPlainText( const string &text,int cursor,int selectionStart,int 
 }
 
 int Editor::getTextCursor(){long start,end;editCtrl.GetSel(start,end);return (int)end;}
+void Editor::getTextSelection(int &start,int &end){long a=0,b=0;editCtrl.GetSel(a,b);start=(int)a;end=(int)b;}
 
 void Editor::setTextSelection(int cursor,int selectionStart,int selectionEnd){
 	int length=editCtrl.GetTextLength();
@@ -449,26 +445,11 @@ void Editor::print(){
 }
 
 void Editor::find(){
-	if( finder && finder->GetSafeHwnd() ){
-		finder->SetForegroundWindow();
-		return;
-	}
-	finder=new FindReplaceDialog(this);
-	if( !finder->CreateModeless(this) ){
-		delete finder;
-		finder=0;
-		AfxMessageBox("Unable to create the Find and Replace dialog.",MB_ICONWARNING|MB_OK);
-		return;
-	}
-	finder->ShowWindow(SW_SHOW);
+	CWnd *frame=GetParent();while(frame&&frame->GetParent())frame=frame->GetParent();if(frame)frame->SendMessage(WM_COMMAND,ID_FIND,0);
 }
 
 void Editor::replace(){
-	find();
-}
-
-bool Editor::canFind(){
-	return finder==0;
+	CWnd *frame=GetParent();while(frame&&frame->GetParent())frame=frame->GetParent();if(frame)frame->SendMessage(WM_COMMAND,ID_REPLACE,0);
 }
 
 bool Editor::findNext( bool wrap ){
@@ -477,7 +458,7 @@ bool Editor::findNext( bool wrap ){
 		return false;
 	}
 	return performFind(findTextBuffer,(findFlags&FR_MATCHCASE)!=0,
-	                   (findFlags&FR_WHOLEWORD)!=0,findPointCursor,wrap);
+	                   (findFlags&FR_WHOLEWORD)!=0,findPointCursor,wrap,false);
 }
 
 bool Editor::locateNext(const string &text,int flags,bool wrap,long &matchStart,long &matchEnd){
@@ -523,7 +504,7 @@ bool Editor::locateNext(const string &text,int flags,bool wrap,long &matchStart,
 	return false;
 }
 
-bool Editor::performFind(const string &text,bool matchCase,bool wholeWord,bool pointCursor,bool wrap){
+bool Editor::performFind(const string &text,bool matchCase,bool wholeWord,bool pointCursor,bool wrap,bool showMessage){
 	if(text.empty()) return false;
 	int flags=0;
 	if(matchCase) flags|=FR_MATCHCASE;
@@ -531,7 +512,7 @@ bool Editor::performFind(const string &text,bool matchCase,bool wholeWord,bool p
 	long matchStart=0,matchEnd=0;
 	if(!locateNext(text,flags,wrap,matchStart,matchEnd)){
 		string message="Can't find \""+text+"\"";
-		MessageBox(message.c_str(),"Text not found",MB_ICONINFORMATION|MB_OK);
+		if(showMessage)MessageBox(message.c_str(),"Text not found",MB_ICONINFORMATION|MB_OK);
 		return false;
 	}
 	findTextBuffer=text;
@@ -549,7 +530,7 @@ bool Editor::performFind(const string &text,bool matchCase,bool wholeWord,bool p
 }
 
 bool Editor::performReplaceNext(const string &text,const string &replacement,
-								bool matchCase,bool wholeWord,bool pointCursor){
+								bool matchCase,bool wholeWord,bool pointCursor,bool showMessage){
 	if(text.empty()) return false;
 	int flags=0;
 	if(matchCase) flags|=FR_MATCHCASE;
@@ -557,7 +538,7 @@ bool Editor::performReplaceNext(const string &text,const string &replacement,
 	long matchStart=0,matchEnd=0;
 	if(!locateNext(text,flags,true,matchStart,matchEnd)){
 		string message="Can't find \""+text+"\"";
-		MessageBox(message.c_str(),"Text not found",MB_ICONINFORMATION|MB_OK);
+		if(showMessage)MessageBox(message.c_str(),"Text not found",MB_ICONINFORMATION|MB_OK);
 		return false;
 	}
 	long oldStart=0,oldEnd=0;
@@ -587,10 +568,6 @@ bool Editor::performReplaceNext(const string &text,const string &replacement,
 	}
 	observedSelectionValid=true;
 	return true;
-}
-
-void Editor::findDialogClosed(FindReplaceDialog *dialog){
-	if(finder==dialog) finder=0;
 }
 
 void Editor::hilight( int pos ){
@@ -669,6 +646,12 @@ void Editor::addKeyword( const string &s ){
 	string t=s;
 	for( int k=0;k<t.size();++k ) t[k]=tolower(t[k]);
 	keyWordMap[t]=s;
+}
+
+bool Editor::isKeyword( const string &s ){
+	string key=s;
+	for( size_t i=0;i<key.size();++i ) key[i]=(char)tolower((unsigned char)key[i]);
+	return keyWordMap.find(key)!=keyWordMap.end();
 }
 
 /************************************************* PRIVATE ***********************************************/

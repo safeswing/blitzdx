@@ -3,11 +3,13 @@
 #include "mainframe.h"
 #include "resource.h"
 #include "prefs.h"
+#include "editor.h"
 
 #include <d3d12.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
 #include <vector>
+#include <cmath>
 
 #define NK_INCLUDE_FIXED_TYPES
 #define NK_INCLUDE_DEFAULT_ALLOCATOR
@@ -49,8 +51,19 @@ struct SurfaceState{
 	int activeTab;
 	bool focusEditor;
 	bool initialized;
-	SurfaceState(MainFrame *owner):frame(owner),fenceEvent(0),rtvStride(0),width(0),height(0),context(0),text(TextLimit+1),textLength(0),activeTab(-1),focusEditor(false),initialized(false){
-		memset(fenceValues,0,sizeof(fenceValues));	text[0]=0;
+	bool reloadEditorNextFrame;
+	bool aboutOpen,settingsOpen;
+	bool rendererOpen,commandLineOpen,findOpen,findReplaceMode;
+	bool developerOpen,developerAuthenticated;
+	bool alertOpen;
+	nk_bool findMatchCase,findWholeWord,findPointCursor,rendererDX12;
+	char commandLineText[1024],findText[512],replaceText[512],developerPassword[256];
+	string findStatus,developerError,developerStatus;
+	nk_bool optionAssociation,optionDirectSave,optionProfiling,optionNavigatorIcons;
+	int optionBackups;
+	string settingsError;
+	SurfaceState(MainFrame *owner):frame(owner),fenceEvent(0),rtvStride(0),width(0),height(0),context(0),text(TextLimit+1),textLength(0),activeTab(-1),focusEditor(false),initialized(false),reloadEditorNextFrame(false),aboutOpen(false),settingsOpen(false),rendererOpen(false),commandLineOpen(false),findOpen(false),findReplaceMode(false),developerOpen(false),developerAuthenticated(false),alertOpen(false),findMatchCase(false),findWholeWord(false),findPointCursor(true),rendererDX12(prefs.renderer!="directx7"),optionAssociation(prefs.registerBBFileAssociation),optionDirectSave(prefs.saveDirectToBB),optionProfiling(prefs.debuggerProfilingEnabled),optionNavigatorIcons(prefs.navigatorUseIcons),optionBackups(prefs.edit_backup){
+		memset(fenceValues,0,sizeof(fenceValues));memset(commandLineText,0,sizeof(commandLineText));memset(findText,0,sizeof(findText));memset(replaceText,0,sizeof(replaceText));memset(developerPassword,0,sizeof(developerPassword));text[0]=0;
 	}
 	~SurfaceState(){
 		if(initialized) nk_d3d12_shutdown();
@@ -61,9 +74,171 @@ struct SurfaceState{
 static void loadEditor(SurfaceState *s);
 
 static void command(SurfaceState *s,UINT id){
+	if(id==ID_ABOUT){s->aboutOpen=true;return;}
+	if(id==ID_BLITZIDE_SETTINGS){s->optionAssociation=prefs.registerBBFileAssociation;s->optionDirectSave=prefs.saveDirectToBB;s->optionProfiling=prefs.debuggerProfilingEnabled;s->optionNavigatorIcons=prefs.navigatorUseIcons;s->optionBackups=prefs.edit_backup;s->settingsError.clear();s->settingsOpen=true;return;}
+	if(id==ID_CHANGE_RENDERER){s->rendererDX12=prefs.renderer!="directx7";s->rendererOpen=true;return;}
+	if(id==ID_COMMANDLINE){strncpy_s(s->commandLineText,sizeof(s->commandLineText),prefs.cmd_line.c_str(),_TRUNCATE);s->commandLineOpen=true;return;}
+	if(id==ID_FIND||id==ID_REPLACE){strncpy_s(s->findText,sizeof(s->findText),s->frame->nuklearFindText().c_str(),_TRUNCATE);strncpy_s(s->replaceText,sizeof(s->replaceText),s->frame->nuklearReplaceText().c_str(),_TRUNCATE);s->findReplaceMode=id==ID_REPLACE;s->findStatus.clear();s->findOpen=true;return;}
+	if(id==ID_DEVELOPER_ACCESS){memset(s->developerPassword,0,sizeof(s->developerPassword));s->developerError.clear();s->developerStatus.clear();s->developerAuthenticated=false;s->developerOpen=true;return;}
 	if(s->context&&s->frame->nuklearCurrentIsEditor()) s->frame->nuklearSetSelection(s->context->text_edit.cursor,s->context->text_edit.select_start,s->context->text_edit.select_end);
-	SendMessage(s->frame->GetSafeHwnd(),WM_COMMAND,id,0);
-	if(id==ID_CUT||id==ID_PASTE||id==ID_SELECTALL||id==ID_FIND||id==ID_FINDNEXT||id==ID_REPLACE) loadEditor(s);
+	s->reloadEditorNextFrame=true;
+	s->frame->PostMessage(WM_COMMAND,id,0);
+}
+
+static float textWidth(const struct nk_user_font *font,const char *text,int length){
+	return font->width(font->userdata,font->height,text,length);
+}
+
+static void drawSyntaxLine(SurfaceState *s,const struct nk_rect &clip,float x,float y,const char *line,int length){
+	struct nk_context *ctx=s->context;
+	const struct nk_user_font *font=ctx->style.font;
+	struct nk_color transparent=nk_rgba(0,0,0,0);
+	for(int i=0;i<length;){
+		int start=i,end=i+1;nk_color color=nk_rgb(222,228,237);
+		unsigned char c=(unsigned char)line[i];
+		if(c==';'){end=length;color=nk_rgb(163,190,140);}
+		else if(c=='"') {while(end<length){if(line[end++]=='"')break;}color=nk_rgb(235,203,139);}
+		else if(c=='$'&&i+1<length&&isxdigit((unsigned char)line[i+1])){while(end<length&&isxdigit((unsigned char)line[end]))++end;color=nk_rgb(180,142,173);}
+		else if(isdigit(c)){while(end<length&&isdigit((unsigned char)line[end]))++end;color=nk_rgb(180,142,173);}
+		else if(isalpha(c)||c=='_'){
+			while(end<length&&(isalnum((unsigned char)line[end])||line[end]=='_'))++end;
+			if(Editor::isKeyword(string(line+i,end-i)))color=nk_rgb(136,192,208);
+		}
+		string token(line+i,end-i);
+		float w=max(1.0f,textWidth(font,token.c_str(),(int)token.size()));
+		struct nk_rect r=nk_rect(x,y,w+1,font->height+2);
+		if(r.x+r.w>=clip.x&&r.x<=clip.x+clip.w&&r.y+r.h>=clip.y&&r.y<=clip.y+clip.h)
+			nk_draw_text(nk_window_get_canvas(ctx),r,token.c_str(),(int)token.size(),font,transparent,color);
+		x+=w;i=end;
+	}
+}
+
+static void drawPanels(SurfaceState *s){
+	struct nk_context *ctx=s->context;
+	if(s->aboutOpen){
+		float w=560,h=330;
+		if(nk_begin_titled(ctx,"about-blitzdx","About BlitzDX",nk_rect((s->width-w)*.5f,(s->height-h)*.5f,w,h),NK_WINDOW_BORDER|NK_WINDOW_TITLE|NK_WINDOW_NO_SCROLLBAR|NK_WINDOW_CLOSABLE)){
+			nk_layout_row_dynamic(ctx,24,1);nk_label(ctx,"BlitzDX - Release Version",NK_TEXT_LEFT);
+			nk_layout_row_dynamic(ctx,22,1);nk_label(ctx,"Programming and design (BlitzDX): Safeswing/Unityzz",NK_TEXT_LEFT);
+			nk_layout_row_dynamic(ctx,22,1);nk_label(ctx,"Programming and design (Blitz3D): Mark Sibly",NK_TEXT_LEFT);
+			nk_layout_row_dynamic(ctx,22,1);nk_label(ctx,"Keeping this project alive: juanjpro",NK_TEXT_LEFT);
+			nk_layout_row_dynamic(ctx,38,1);nk_label_wrap(ctx,"Documentation: Mark Sibly, Simon Harrison, Paul Gerfen, Shane Monroe and the Blitz Doc Team (Blitz3D)");
+			nk_layout_row_dynamic(ctx,38,1);nk_label_wrap(ctx,"Testing and support: James Boyd, Simon Armstrong and the Blitz Dev Team (Blitz3D)");
+			nk_layout_row_dynamic(ctx,22,1);nk_label(ctx,"Image loader courtesy of FreeImage by Floris van den berg",NK_TEXT_LEFT);
+			nk_layout_row_dynamic(ctx,28,1);if(nk_button_label(ctx,"Close"))s->aboutOpen=false;
+		}else s->aboutOpen=false;
+		nk_end(ctx);
+	}
+	if(s->settingsOpen){
+		float w=480,h=390;
+		if(nk_begin_titled(ctx,"blitzide-settings","BlitzDX IDE Settings",nk_rect((s->width-w)*.5f,(s->height-h)*.5f,w,h),NK_WINDOW_BORDER|NK_WINDOW_TITLE|NK_WINDOW_NO_SCROLLBAR|NK_WINDOW_CLOSABLE)){
+			nk_layout_row_dynamic(ctx,22,1);
+#ifdef _WIN64
+			nk_label(ctx,"Architecture: x64",NK_TEXT_LEFT);
+#else
+			nk_label(ctx,"Architecture: x86",NK_TEXT_LEFT);
+#endif
+			nk_layout_row_dynamic(ctx,26,1);nk_checkbox_label(ctx,"Associate .bb files with BlitzDX",&s->optionAssociation);
+			nk_layout_row_dynamic(ctx,26,1);nk_checkbox_label(ctx,"Save directly to .bb files",&s->optionDirectSave);
+			nk_layout_row_dynamic(ctx,26,1);nk_checkbox_label(ctx,"Enable GPU/CPU profiling",&s->optionProfiling);
+			nk_layout_row_dynamic(ctx,26,1);nk_checkbox_label(ctx,"Use icons in the navigator",&s->optionNavigatorIcons);
+			nk_layout_row_dynamic(ctx,28,1);nk_property_int(ctx,"Backup copies",0,&s->optionBackups,99,1,1.0f);
+			if(!s->settingsError.empty()){nk_layout_row_dynamic(ctx,42,1);nk_label_wrap(ctx,s->settingsError.c_str());}
+			nk_layout_row_dynamic(ctx,30,2);
+			if(nk_button_label(ctx,"Apply and Save")){
+				if(s->frame->applyNuklearIDEOptions(s->optionAssociation!=0,s->optionDirectSave!=0,s->optionProfiling!=0,s->optionNavigatorIcons!=0,s->optionBackups,s->settingsError))s->settingsOpen=false;
+			}
+			if(nk_button_label(ctx,"Cancel")){s->settingsOpen=false;s->settingsError.clear();}
+		}else{s->settingsOpen=false;s->settingsError.clear();}
+		nk_end(ctx);
+	}
+	if(s->rendererOpen){
+		float w=430,h=240;
+		if(nk_begin_titled(ctx,"renderer-settings","Graphics Renderer",nk_rect((s->width-w)*.5f,(s->height-h)*.5f,w,h),NK_WINDOW_BORDER|NK_WINDOW_TITLE|NK_WINDOW_NO_SCROLLBAR|NK_WINDOW_CLOSABLE)){
+			nk_layout_row_dynamic(ctx,24,1);nk_label(ctx,"Choose the preferred Graphics3D renderer.",NK_TEXT_LEFT);
+			nk_layout_row_dynamic(ctx,30,2);if(nk_option_label(ctx,"DirectX 12",s->rendererDX12))s->rendererDX12=nk_true;if(nk_option_label(ctx,"Legacy DirectX 7",!s->rendererDX12))s->rendererDX12=nk_false;
+			nk_layout_row_dynamic(ctx,38,1);nk_label_wrap(ctx,"DirectX 12 is used when supported. Unsupported modes fall back to Legacy DirectX 7.");
+			nk_layout_row_dynamic(ctx,30,2);if(nk_button_label(ctx,"Apply")){s->frame->nuklearApplyRenderer(s->rendererDX12?"directx12":"directx7");s->rendererOpen=false;}if(nk_button_label(ctx,"Cancel"))s->rendererOpen=false;
+		}else s->rendererOpen=false;
+		nk_end(ctx);
+	}
+	if(s->commandLineOpen){
+		float w=500,h=190;
+		if(nk_begin_titled(ctx,"program-command-line","Program Command Line",nk_rect((s->width-w)*.5f,(s->height-h)*.5f,w,h),NK_WINDOW_BORDER|NK_WINDOW_TITLE|NK_WINDOW_NO_SCROLLBAR|NK_WINDOW_CLOSABLE)){
+			nk_layout_row_dynamic(ctx,24,1);nk_label(ctx,"Arguments passed to the program when you run it:",NK_TEXT_LEFT);
+			nk_layout_row_dynamic(ctx,34,1);nk_edit_string_zero_terminated(ctx,NK_EDIT_FIELD,s->commandLineText,sizeof(s->commandLineText),nk_filter_default);
+			nk_layout_row_dynamic(ctx,32,2);if(nk_button_label(ctx,"Save")){s->frame->nuklearApplyCommandLine(s->commandLineText);s->commandLineOpen=false;}if(nk_button_label(ctx,"Cancel"))s->commandLineOpen=false;
+		}else s->commandLineOpen=false;
+		nk_end(ctx);
+	}
+	if(s->findOpen){
+		float w=500,h=s->findReplaceMode?330:290;
+		if(nk_begin_titled(ctx,"find-replace","Find and Replace",nk_rect((s->width-w)*.5f,(s->height-h)*.5f,w,h),NK_WINDOW_BORDER|NK_WINDOW_TITLE|NK_WINDOW_NO_SCROLLBAR|NK_WINDOW_CLOSABLE)){
+			nk_layout_row_dynamic(ctx,22,1);nk_label(ctx,"Find",NK_TEXT_LEFT);
+			nk_layout_row_dynamic(ctx,32,1);nk_edit_string_zero_terminated(ctx,NK_EDIT_FIELD,s->findText,sizeof(s->findText),nk_filter_default);
+			if(s->findReplaceMode){nk_layout_row_dynamic(ctx,22,1);nk_label(ctx,"Replace with",NK_TEXT_LEFT);nk_layout_row_dynamic(ctx,32,1);nk_edit_string_zero_terminated(ctx,NK_EDIT_FIELD,s->replaceText,sizeof(s->replaceText),nk_filter_default);}
+			nk_layout_row_dynamic(ctx,26,2);nk_checkbox_label(ctx,"Match case",&s->findMatchCase);nk_checkbox_label(ctx,"Whole word",&s->findWholeWord);
+			nk_layout_row_dynamic(ctx,26,1);nk_checkbox_label(ctx,"Select match in editor",&s->findPointCursor);
+			if(!s->findStatus.empty()){nk_layout_row_dynamic(ctx,22,1);nk_label(ctx,s->findStatus.c_str(),NK_TEXT_LEFT);}
+			nk_layout_row_dynamic(ctx,32,2);
+			if(s->findReplaceMode&&nk_button_label(ctx,"Replace Next")){if(s->frame->nuklearPerformReplace(s->findText,s->replaceText,s->findMatchCase!=0,s->findWholeWord!=0,s->findPointCursor!=0)){s->reloadEditorNextFrame=true;s->findStatus="Match replaced";}else s->findStatus="No more matching text";}
+			if(nk_button_label(ctx,"Find Next")){if(s->frame->nuklearPerformFind(s->findText,s->findMatchCase!=0,s->findWholeWord!=0,s->findPointCursor!=0)){s->reloadEditorNextFrame=true;s->findStatus.clear();}else s->findStatus="No matching text found";}
+			nk_layout_row_dynamic(ctx,28,1);if(nk_button_label(ctx,"Close"))s->findOpen=false;
+		}else s->findOpen=false;
+		nk_end(ctx);
+	}
+	if(s->developerOpen){
+		float w=500,h=s->developerAuthenticated?350:240;
+		if(nk_begin_titled(ctx,"developer-access",s->developerAuthenticated?"Developer Tools":"Developer Access",nk_rect((s->width-w)*.5f,(s->height-h)*.5f,w,h),NK_WINDOW_BORDER|NK_WINDOW_TITLE|NK_WINDOW_NO_SCROLLBAR|NK_WINDOW_CLOSABLE)){
+			if(!s->developerAuthenticated){
+				nk_layout_row_dynamic(ctx,24,1);nk_label(ctx,"Enter the developer access code.",NK_TEXT_LEFT);
+				nk_layout_row_dynamic(ctx,34,1);struct nk_rect passwordRect=nk_widget_bounds(ctx);struct nk_style_edit editStyle=ctx->style.edit;
+				ctx->style.edit.text_normal=ctx->style.edit.text_hover=ctx->style.edit.text_active=nk_rgba(0,0,0,0);ctx->style.edit.selected_text_normal=ctx->style.edit.selected_text_hover=nk_rgba(0,0,0,0);ctx->style.edit.cursor_normal=ctx->style.edit.cursor_hover=nk_rgba(0,0,0,0);
+				nk_edit_string_zero_terminated(ctx,NK_EDIT_FIELD,s->developerPassword,sizeof(s->developerPassword),nk_filter_default);ctx->style.edit=editStyle;
+				string mask(strlen(s->developerPassword),'*');const struct nk_user_font *font=ctx->style.font;struct nk_rect maskRect=nk_rect(passwordRect.x+editStyle.padding.x+editStyle.border,passwordRect.y+editStyle.padding.y+editStyle.border,(float)passwordRect.w,font->height+2);
+				nk_draw_text(nk_window_get_canvas(ctx),maskRect,mask.c_str(),(int)mask.size(),font,nk_rgba(0,0,0,0),nk_rgb(220,226,235));
+				if(!s->developerError.empty()){nk_layout_row_dynamic(ctx,36,1);nk_label_wrap(ctx,s->developerError.c_str());}
+				nk_layout_row_dynamic(ctx,32,2);if(nk_button_label(ctx,"Unlock")){if(s->frame->nuklearDeveloperLogin(s->developerPassword,s->developerError)){s->developerAuthenticated=true;s->developerError.clear();}else memset(s->developerPassword,0,sizeof(s->developerPassword));}if(nk_button_label(ctx,"Cancel"))s->developerOpen=false;
+			}else{
+				nk_layout_row_dynamic(ctx,28,2);
+				if(nk_button_label(ctx,"Halloween greeting"))s->developerStatus="Happy Halloween to everyone!";
+				if(nk_button_label(ctx,"Christmas greeting"))s->developerStatus="Merry Christmas everyone!";
+				if(nk_button_label(ctx,"Developer birthday"))s->developerStatus="This day is the lead developer's birthday.";
+				if(nk_button_label(ctx,"Monthly memory check"))s->developerStatus="Achievement for a month without a memory access violation.";
+				if(nk_button_label(ctx,"Mark Sibly birthday"))s->developerStatus="Happy birthday to Mark Sibly.";
+				if(!s->developerStatus.empty()){nk_layout_row_dynamic(ctx,40,1);nk_label_wrap(ctx,s->developerStatus.c_str());}
+				nk_layout_row_dynamic(ctx,30,1);if(nk_button_label(ctx,"Close"))s->developerOpen=false;
+			}
+		}else s->developerOpen=false;
+		nk_end(ctx);
+	}
+	if(s->alertOpen){
+		float w=560,h=260;
+		if(nk_begin_titled(ctx,"nuklear-alert",s->frame->nuklearAlertTitle().c_str(),nk_rect((s->width-w)*.5f,(s->height-h)*.5f,w,h),NK_WINDOW_BORDER|NK_WINDOW_TITLE|NK_WINDOW_NO_SCROLLBAR|NK_WINDOW_CLOSABLE)){
+			nk_layout_row_dynamic(ctx,145,1);nk_label_wrap(ctx,s->frame->nuklearAlertMessage().c_str());
+			nk_layout_row_dynamic(ctx,34,1);if(nk_button_label(ctx,"OK")){s->frame->clearNuklearAlert();s->alertOpen=false;}
+		}else{s->frame->clearNuklearAlert();s->alertOpen=false;}
+		nk_end(ctx);
+	}
+	if(s->frame->nuklearCloseConfirmationPending()){
+		float w=500,h=210;
+		if(nk_begin_titled(ctx,"close-confirmation","Unsaved Changes",nk_rect((s->width-w)*.5f,(s->height-h)*.5f,w,h),NK_WINDOW_BORDER|NK_WINDOW_TITLE|NK_WINDOW_NO_SCROLLBAR)){
+			nk_layout_row_dynamic(ctx,70,1);nk_label_wrap(ctx,s->frame->nuklearCloseConfirmationText().c_str());
+			nk_layout_row_dynamic(ctx,34,3);
+			if(nk_button_label(ctx,"Save"))PostMessage(s->frame->GetSafeHwnd(),WM_NUKLEAR_CLOSE_RESPONSE,1,0);
+			if(nk_button_label(ctx,"Discard"))PostMessage(s->frame->GetSafeHwnd(),WM_NUKLEAR_CLOSE_RESPONSE,2,0);
+			if(nk_button_label(ctx,"Cancel"))PostMessage(s->frame->GetSafeHwnd(),WM_NUKLEAR_CLOSE_RESPONSE,0,0);
+		}
+		nk_end(ctx);
+	}
+	if(s->frame->nuklearPublishConfirmationPending()){
+		float w=500,h=220;
+		if(nk_begin_titled(ctx,"publish-confirmation","Create Executable",nk_rect((s->width-w)*.5f,(s->height-h)*.5f,w,h),NK_WINDOW_BORDER|NK_WINDOW_TITLE|NK_WINDOW_NO_SCROLLBAR)){
+			nk_layout_row_dynamic(ctx,80,1);nk_label_wrap(ctx,"Debugging is enabled. Published executables will run more slowly. Continue anyway?");
+			nk_layout_row_dynamic(ctx,34,2);if(nk_button_label(ctx,"Continue"))PostMessage(s->frame->GetSafeHwnd(),WM_NUKLEAR_PUBLISH_RESPONSE,1,0);if(nk_button_label(ctx,"Cancel"))PostMessage(s->frame->GetSafeHwnd(),WM_NUKLEAR_PUBLISH_RESPONSE,0,0);
+		}
+		nk_end(ctx);
+	}
 }
 
 static bool initialize(SurfaceState *s,HWND hwnd){
@@ -91,9 +266,23 @@ static bool initialize(SurfaceState *s,HWND hwnd){
 	if(FAILED(s->device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&s->fence)))) return false;
 	s->fenceEvent=CreateEvent(0,FALSE,FALSE,0);if(!s->fenceEvent) return false;
 	s->context=nk_d3d12_init(s->device.Get(),s->width,s->height,4*1024*1024,1*1024*1024,0);if(!s->context) return false;
+	struct nk_color theme[NK_COLOR_COUNT];
+	theme[NK_COLOR_TEXT]=nk_rgb(220,226,235);theme[NK_COLOR_WINDOW]=nk_rgb(30,34,42);theme[NK_COLOR_HEADER]=nk_rgb(37,43,53);theme[NK_COLOR_BORDER]=nk_rgb(55,64,78);
+	theme[NK_COLOR_BUTTON]=nk_rgb(43,49,60);theme[NK_COLOR_BUTTON_HOVER]=nk_rgb(58,70,88);theme[NK_COLOR_BUTTON_ACTIVE]=nk_rgb(74,98,128);
+	theme[NK_COLOR_TOGGLE]=nk_rgb(38,44,54);theme[NK_COLOR_TOGGLE_HOVER]=nk_rgb(58,70,88);theme[NK_COLOR_TOGGLE_CURSOR]=nk_rgb(136,192,208);
+	theme[NK_COLOR_SELECT]=nk_rgb(43,49,60);theme[NK_COLOR_SELECT_ACTIVE]=nk_rgb(58,70,88);theme[NK_COLOR_SLIDER]=nk_rgb(43,49,60);theme[NK_COLOR_SLIDER_CURSOR]=nk_rgb(94,129,172);theme[NK_COLOR_SLIDER_CURSOR_HOVER]=nk_rgb(129,161,193);theme[NK_COLOR_SLIDER_CURSOR_ACTIVE]=nk_rgb(136,192,208);
+	theme[NK_COLOR_PROPERTY]=nk_rgb(37,43,53);theme[NK_COLOR_EDIT]=nk_rgb(26,30,37);theme[NK_COLOR_EDIT_CURSOR]=nk_rgb(136,192,208);theme[NK_COLOR_COMBO]=nk_rgb(37,43,53);
+	theme[NK_COLOR_CHART]=nk_rgb(37,43,53);theme[NK_COLOR_CHART_COLOR]=nk_rgb(136,192,208);theme[NK_COLOR_CHART_COLOR_HIGHLIGHT]=nk_rgb(163,190,140);theme[NK_COLOR_SCROLLBAR]=nk_rgb(30,34,42);
+	theme[NK_COLOR_SCROLLBAR_CURSOR]=nk_rgb(67,78,95);theme[NK_COLOR_SCROLLBAR_CURSOR_HOVER]=nk_rgb(94,129,172);theme[NK_COLOR_SCROLLBAR_CURSOR_ACTIVE]=nk_rgb(136,192,208);theme[NK_COLOR_TAB_HEADER]=nk_rgb(37,43,53);
+	theme[NK_COLOR_KNOB]=nk_rgb(43,49,60);theme[NK_COLOR_KNOB_CURSOR]=nk_rgb(94,129,172);theme[NK_COLOR_KNOB_CURSOR_HOVER]=nk_rgb(129,161,193);theme[NK_COLOR_KNOB_CURSOR_ACTIVE]=nk_rgb(136,192,208);
+	nk_style_from_table(s->context,theme);
+	s->context->style.button.rounding=6;s->context->style.button.border=0;s->context->style.button.padding=nk_vec2(8,5);
+	s->context->style.menu_button.rounding=4;s->context->style.menu_button.padding=nk_vec2(8,4);
+	s->context->style.window.rounding=8;s->context->style.window.border=1;s->context->style.window.spacing=nk_vec2(8,6);
+	s->context->style.edit.rounding=6;s->context->style.edit.padding=nk_vec2(8,6);s->context->style.edit.row_padding=3;
 	struct nk_font_atlas *atlas=0;nk_d3d12_font_stash_begin(&atlas);
-	WCHAR exe[MAX_PATH];GetModuleFileNameW(0,exe,MAX_PATH);WCHAR *slash=wcsrchr(exe,L'\\');if(slash) *(slash+1)=0;
-	wcscat_s(exe,MAX_PATH,L"fonts\\JetBrainsMono-Regular.ttf");
+	WCHAR exe[MAX_PATH];GetWindowsDirectoryW(exe,MAX_PATH);wcscat_s(exe,MAX_PATH,L"\\Fonts\\CascadiaCode.ttf");
+	if(GetFileAttributesW(exe)==INVALID_FILE_ATTRIBUTES){GetModuleFileNameW(0,exe,MAX_PATH);WCHAR *slash=wcsrchr(exe,L'\\');if(slash) *(slash+1)=0;wcscat_s(exe,MAX_PATH,L"fonts\\JetBrainsMono-Regular.ttf");}
 	char fontPath[MAX_PATH];WideCharToMultiByte(CP_ACP,0,exe,-1,fontPath,MAX_PATH,0,0);
 	struct nk_font *font=nk_font_atlas_add_from_file(atlas,fontPath,15,0);if(font) nk_style_set_font(s->context,&font->handle);
 	if(FAILED(s->allocators[0]->Reset())||FAILED(s->commandList->Reset(s->allocators[0].Get(),0))) return false;
@@ -115,12 +304,13 @@ static void loadEditor(SurfaceState *s){
 	string contents=s->frame->nuklearCurrentText();
 	s->lastSyncedText=contents;
 	s->textLength=min((int)contents.size(),TextLimit);if(s->textLength) memcpy(s->text.data(),contents.data(),s->textLength);s->text[s->textLength]=0;
-	if(s->context){int cursor=min(s->frame->nuklearTextCursor(),s->textLength);s->context->text_edit.cursor=cursor;s->context->text_edit.select_start=cursor;s->context->text_edit.select_end=cursor;s->context->text_edit.scrollbar.y=0;}
+	if(s->context){int cursor=min(s->frame->nuklearTextCursor(),s->textLength),selectionStart=0,selectionEnd=0;s->frame->nuklearTextSelection(selectionStart,selectionEnd);s->context->text_edit.cursor=cursor;s->context->text_edit.select_start=min(selectionStart,s->textLength);s->context->text_edit.select_end=min(selectionEnd,s->textLength);s->context->text_edit.scrollbar.y=0;}
 }
 
-static void menu(SurfaceState *s,const char *title,const MenuItem *items,int count){
+static bool menu(SurfaceState *s,const char *title,const MenuItem *items,int count){
 	struct nk_context *ctx=s->context;
-	if(nk_menu_begin_label(ctx,title,NK_TEXT_LEFT,nk_vec2(190,(float)max(70,s->height-50)))){
+	bool open=nk_menu_begin_label(ctx,title,NK_TEXT_LEFT,nk_vec2(190,(float)min(count*25+12,max(60,s->height-55))));
+	if(open){
 		for(int i=0;i<count;++i){
 			nk_layout_row_dynamic(ctx,23,1);
 			if(items[i].id==0) nk_rule_horizontal(ctx,nk_rgb(65,71,82),false);
@@ -128,10 +318,12 @@ static void menu(SurfaceState *s,const char *title,const MenuItem *items,int cou
 		}
 		nk_menu_end(ctx);
 	}
+	return open;
 }
 
 static void draw(SurfaceState *s){
 	struct nk_context *ctx=s->context;
+	if(s->frame->nuklearAlertPending())s->alertOpen=true;
 	if(s->activeTab!=s->frame->nuklearCurrentTab()) loadEditor(s);
 	int width=s->width,height=s->height;
 	struct nk_vec2 oldPadding=ctx->style.window.padding;
@@ -142,37 +334,78 @@ static void draw(SurfaceState *s){
 	ctx->style.window.border=0;
 	if(nk_begin(ctx,"BlitzDX",nk_rect(0,0,(float)width,(float)height),NK_WINDOW_NO_SCROLLBAR)){
 		nk_menubar_begin(ctx);
-		MenuItem fileItems[]={{"New\tCtrl+N",ID_NEW},{"Open...\tCtrl+O",ID_OPEN},{0,0},{"Close\tCtrl+F4",ID_CLOSE},{"Close All",ID_CLOSEALL},{0,0},{"Save\tCtrl+S",ID_SAVE},{"Save As...",ID_SAVEAS},{"Save All",ID_SAVEALL},{0,0},{"Next File\tCtrl+Tab",ID_CTRLTAB},{"Previous File\tCtrl+Shift+Tab",ID_CTRLSHIFTTAB},{0,0},{"Print...\tCtrl+P",ID_PRINT},{0,0},{"Exit",ID_EXIT}};
-		MenuItem editItems[]={{"Cut\tCtrl+X",ID_CUT},{"Copy\tCtrl+C",ID_COPY},{"Paste\tCtrl+V",ID_PASTE},{0,0},{"Select All\tCtrl+A",ID_SELECTALL},{0,0},{"Find...\tCtrl+F",ID_FIND},{"Find Next\tF3",ID_FINDNEXT},{"Replace...\tCtrl+R",ID_REPLACE},{0,0},{"Show Toolbars?\tShift+Esc",ID_ESCAPE}};
-		MenuItem programItems[]={{"Run program\tF5",ID_EXECUTE},{"Run program again\tF6",ID_REEXECUTE},{"Check for errors\tF7",ID_COMPILE},{"Create Executable...",ID_PUBLISH},{0,0},{"Program Command Line...",ID_COMMANDLINE},{prefs.prg_debug?"Debug Enabled?  [x]":"Debug Enabled?  [ ]",ID_DEBUG}};
-		MenuItem helpItems[]={{"Home\tCtrl+H",ID_HOME},{"Back",ID_BACK},{"Forward",ID_FORWARD},{0,0},{"Command Reference",ID_HELP_COMMANDS},{"Language Reference",ID_HELP_LANGUAGE},{"Autodoc",ID_AUTODOC},{"Credits",ID_HELP_CREDITS},{0,0},{"Quick command help\tF1",ID_QUICKHELP},{"About Blitz3D",ID_ABOUT},{"Developer Access",ID_DEVELOPER_ACCESS}};
+		bool menuPopup=false;
+		MenuItem fileItems[]={{"New",ID_NEW},{"Open...",ID_OPEN},{0,0},{"Close",ID_CLOSE},{"Close All",ID_CLOSEALL},{0,0},{"Save",ID_SAVE},{"Save As...",ID_SAVEAS},{"Save All",ID_SAVEALL},{0,0},{"Next File",ID_CTRLTAB},{"Previous File",ID_CTRLSHIFTTAB},{0,0},{"Print...",ID_PRINT},{0,0},{"Exit",ID_EXIT}};
+		MenuItem editItems[]={{"Cut",ID_CUT},{"Copy",ID_COPY},{"Paste",ID_PASTE},{0,0},{"Select All",ID_SELECTALL},{0,0},{"Find...",ID_FIND},{"Find Next",ID_FINDNEXT},{"Replace...",ID_REPLACE},{0,0},{"Show Toolbars?",ID_ESCAPE}};
+		MenuItem programItems[]={{"Run program",ID_EXECUTE},{"Run program again",ID_REEXECUTE},{"Check for errors",ID_COMPILE},{"Create Executable...",ID_PUBLISH},{0,0},{"Program Command Line...",ID_COMMANDLINE},{prefs.prg_debug?"Debug Enabled?  [x]":"Debug Enabled?  [ ]",ID_DEBUG}};
+		MenuItem helpItems[]={{"Home",ID_HOME},{"Back",ID_BACK},{"Forward",ID_FORWARD},{0,0},{"Command Reference",ID_HELP_COMMANDS},{"Language Reference",ID_HELP_LANGUAGE},{"Autodoc",ID_AUTODOC},{"Credits",ID_HELP_CREDITS},{0,0},{"Quick command help",ID_QUICKHELP},{"About Blitz3D",ID_ABOUT},{"Developer Access",ID_DEVELOPER_ACCESS}};
 		MenuItem settingMenuEntries[]={{"BlitzDX IDE...",ID_BLITZIDE_SETTINGS},{0,0},{"Change Renderer...",ID_CHANGE_RENDERER}};
 		nk_layout_row_begin(ctx,NK_STATIC,25,6);
 		nk_layout_row_push(ctx,6);nk_spacing(ctx,1);
-		nk_layout_row_push(ctx,64);menu(s,"File",fileItems,_countof(fileItems));
-		nk_layout_row_push(ctx,64);menu(s,"Edit",editItems,_countof(editItems));
-		nk_layout_row_push(ctx,76);menu(s,"Program",programItems,_countof(programItems));
-		nk_layout_row_push(ctx,76);menu(s,"Settings",settingMenuEntries,3);
-		nk_layout_row_push(ctx,55);menu(s,"Help",helpItems,_countof(helpItems));
+		nk_layout_row_push(ctx,64);menuPopup|=menu(s,"File",fileItems,_countof(fileItems));
+		nk_layout_row_push(ctx,64);menuPopup|=menu(s,"Edit",editItems,_countof(editItems));
+		nk_layout_row_push(ctx,76);menuPopup|=menu(s,"Program",programItems,_countof(programItems));
+		nk_layout_row_push(ctx,76);menuPopup|=menu(s,"Settings",settingMenuEntries,3);
+		nk_layout_row_push(ctx,55);menuPopup|=menu(s,"Help",helpItems,_countof(helpItems));
 		nk_layout_row_end(ctx);nk_menubar_end(ctx);
+		s->frame->setNuklearMenuPopup(menuPopup||s->aboutOpen||s->settingsOpen||s->rendererOpen||s->commandLineOpen||s->findOpen||s->developerOpen||s->alertOpen||s->frame->nuklearCloseConfirmationPending()||s->frame->nuklearPublishConfirmationPending());
 		nk_layout_row_static(ctx,28,64,8);
 		if(nk_button_label(ctx,"New")) command(s,ID_NEW);if(nk_button_label(ctx,"Open")) command(s,ID_OPEN);if(nk_button_label(ctx,"Save")) command(s,ID_SAVE);if(nk_button_label(ctx,"Close")) command(s,ID_CLOSE);if(nk_button_label(ctx,"Find")) command(s,ID_FIND);if(nk_button_label(ctx,"Run")) command(s,ID_EXECUTE);if(nk_button_label(ctx,"Compile")) command(s,ID_COMPILE);if(nk_button_label(ctx,"Debug")) command(s,ID_DEBUG);
 		int tabs=s->frame->nuklearTabCount();
 		if(tabs){
 			nk_layout_row_dynamic(ctx,27,tabs);
-			for(int i=0;i<tabs;++i){string label=s->frame->nuklearTabText(i);if(nk_button_label(ctx,label.c_str())){s->frame->nuklearSelectTab(i);loadEditor(s);}}
+			for(int i=0;i<tabs;++i){struct nk_rect tabRect=nk_widget_bounds(ctx);string label=s->frame->nuklearTabText(i);if(nk_button_label(ctx,label.c_str())){s->frame->nuklearSelectTab(i);loadEditor(s);}if(i==s->frame->nuklearCurrentTab()){float pulse=.5f+.5f*(float)sin(GetTickCount64()/240.0);struct nk_rect marker=nk_rect(tabRect.x+3,tabRect.y+tabRect.h-3,max(0.0f,tabRect.w-6),2);nk_fill_rect(nk_window_get_canvas(ctx),marker,1,nk_rgb((int)(86+42*pulse),(int)(127+45*pulse),(int)(168+40*pulse)));}}
 			if(s->frame->nuklearCurrentIsEditor()){
 			float editorHeight=(float)max(100,height-110);
 			int lineCount=1;for(int i=0;i<s->textLength;++i) if(s->text[i]=='\n') ++lineCount;
-			int firstLine=max(0,(int)(ctx->text_edit.scrollbar.y/18.0f));
-			int visibleLines=max(1,(int)(editorHeight/18.0f)+2);
-			string lineNumbers;for(int line=firstLine+1;line<=min(lineCount,firstLine+visibleLines);++line){lineNumbers+=std::to_string(line);if(line<min(lineCount,firstLine+visibleLines))lineNumbers+='\n';}
-			nk_layout_row_begin(ctx,NK_DYNAMIC,editorHeight,2);
+			nk_layout_row_begin(ctx,NK_STATIC,editorHeight,2);
 			nk_layout_row_push(ctx,42);
-			nk_label_colored(ctx,lineNumbers.c_str(),NK_TEXT_RIGHT,nk_rgb(116,126,143));
-			nk_layout_row_push(ctx,1);
+			nk_spacing(ctx,1);
+			nk_layout_row_push(ctx,max(1,width-52));
 			if(s->focusEditor){nk_edit_focus(ctx,NK_EDIT_ALWAYS_INSERT_MODE);s->focusEditor=false;}
+			struct nk_rect editorRect=nk_widget_bounds(ctx);
+			struct nk_style_edit savedEditStyle=ctx->style.edit;
+			ctx->style.edit.text_normal=ctx->style.edit.text_hover=ctx->style.edit.text_active=nk_rgba(0,0,0,0);
+			ctx->style.edit.selected_text_normal=ctx->style.edit.selected_text_hover=nk_rgba(0,0,0,0);
+			ctx->style.edit.cursor_normal=ctx->style.edit.cursor_hover=ctx->style.edit.cursor_text_normal=ctx->style.edit.cursor_text_hover=nk_rgba(0,0,0,0);
 			nk_edit_string(ctx,NK_EDIT_BOX,s->text.data(),&s->textLength,TextLimit,nk_filter_default);
+			ctx->style.edit=savedEditStyle;
+			struct nk_command_buffer *canvas=nk_window_get_canvas(ctx);
+			struct nk_rect previousClip=canvas->clip;
+			float editX=editorRect.x+savedEditStyle.padding.x+savedEditStyle.border;
+			float editY=editorRect.y+savedEditStyle.padding.y+savedEditStyle.border;
+			float editW=max(0.0f,editorRect.w-2*(savedEditStyle.padding.x+savedEditStyle.border));
+			float editH=max(0.0f,editorRect.h-2*(savedEditStyle.padding.y+savedEditStyle.border));
+			struct nk_rect textClip=nk_rect(editX,editY,editW,editH);
+			nk_push_scissor(canvas,textClip);
+			const struct nk_user_font *font=ctx->style.font;
+			float rowHeight=font->height+savedEditStyle.row_padding,scrollY=ctx->text_edit.scrollbar.y;
+			float originX=textClip.x-ctx->text_edit.scrollbar.x;
+			float originY=textClip.y;
+			int lineNo=0;
+			for(int start=0;start<s->textLength;){
+				int end=start;while(end<s->textLength&&s->text[end]!='\n'&&s->text[end]!='\r')++end;
+				float y=originY+lineNo*rowHeight-scrollY;
+				if(y+rowHeight>=textClip.y&&y<=textClip.y+textClip.h)drawSyntaxLine(s,textClip,originX,y,s->text.data()+start,end-start);
+				while(end<s->textLength&&(s->text[end]=='\n'||s->text[end]=='\r')){if(s->text[end]=='\n')++lineNo;++end;}
+				if(end==start&&end<s->textLength)++end;
+				start=end;
+			}
+			struct nk_rect gutterClip=nk_rect(max(0.0f,editorRect.x-46),textClip.y,42,textClip.h);
+			nk_push_scissor(canvas,gutterClip);
+			for(int line=0;line<lineCount;++line){
+				float y=originY+line*rowHeight-scrollY;
+				if(y+rowHeight<gutterClip.y||y>gutterClip.y+gutterClip.h)continue;
+				string number=std::to_string(line+1);
+				float w=textWidth(font,number.c_str(),(int)number.size());
+				struct nk_rect numberRect=nk_rect(gutterClip.x+gutterClip.w-w-4,y,w+1,font->height+2);
+				nk_draw_text(canvas,numberRect,number.c_str(),(int)number.size(),font,nk_rgba(0,0,0,0),nk_rgb(116,126,143));
+			}
+			nk_push_scissor(canvas,textClip);
+			int cursor=min(ctx->text_edit.cursor,s->textLength),cursorLine=0,cursorStart=0;
+			for(int i=0;i<cursor;++i)if(s->text[i]=='\n'){++cursorLine;cursorStart=i+1;}
+			if(ctx->text_edit.active&&(GetTickCount64()/500)%2==0){float cx=originX+textWidth(font,s->text.data()+cursorStart,cursor-cursorStart);float cy=originY+cursorLine*rowHeight-scrollY;if(cy>=textClip.y&&cy+rowHeight<=textClip.y+textClip.h)nk_stroke_line(canvas,cx,cy+1,cx,cy+rowHeight-1,1.2f,nk_rgb(220,224,232));}
+			nk_push_scissor(canvas,previousClip);
 			nk_layout_row_end(ctx);
 			}else{nk_layout_row_dynamic(ctx,24,1);nk_label(ctx,"Help",NK_TEXT_LEFT);}
 		}else{nk_layout_row_dynamic(ctx,27,1);nk_label(ctx,"Welcome to BlitzDX",NK_TEXT_LEFT);nk_layout_row_dynamic(ctx,24,1);nk_label(ctx,"Open or create a BlitzBasic file to start editing.",NK_TEXT_LEFT);}
@@ -184,6 +417,7 @@ static void draw(SurfaceState *s){
 	ctx->style.window.padding=oldPadding;
 	ctx->style.window.spacing=oldSpacing;
 	ctx->style.window.border=oldBorder;
+	drawPanels(s);
 }
 
 static void render(SurfaceState *s){
@@ -203,8 +437,9 @@ static LRESULT CALLBACK surfaceProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
 	if(s&&s->context){if(nk_d3d12_handle_event(hwnd,msg,wp,lp)) return 0;}
 	switch(msg){
 	case WM_CREATE:if(!initialize(s,hwnd)) return -1;SetTimer(hwnd,1,16,0);return 0;
+	case WM_NUKLEAR_COMMAND:if(s){command(s,(UINT)wp);return 0;}break;
 	case WM_SIZE:if(s&&s->swapChain&&wp!=SIZE_MINIMIZED){s->width=LOWORD(lp);s->height=HIWORD(lp);for(int i=0;i<FrameCount;++i)s->targets[i].Reset();s->swapChain->ResizeBuffers(FrameCount,s->width,s->height,DXGI_FORMAT_R8G8B8A8_UNORM,0);D3D12_CPU_DESCRIPTOR_HANDLE h=s->rtvHeap->GetCPUDescriptorHandleForHeapStart();for(int i=0;i<FrameCount;++i){s->swapChain->GetBuffer(i,IID_PPV_ARGS(&s->targets[i]));s->device->CreateRenderTargetView(s->targets[i].Get(),0,h);h.ptr+=s->rtvStride;}nk_d3d12_resize(s->width,s->height);}return 0;
-	case WM_TIMER:if(s&&s->initialized){nk_input_end(s->context);draw(s);render(s);nk_input_begin(s->context);}return 0;
+	case WM_TIMER:if(s&&s->initialized&&IsWindowEnabled(GetParent(hwnd))){if(s->reloadEditorNextFrame){loadEditor(s);s->reloadEditorNextFrame=false;}nk_input_end(s->context);draw(s);render(s);nk_input_begin(s->context);}return 0;
 	case WM_DESTROY:KillTimer(hwnd,1);delete s;return 0;
 	case WM_ERASEBKGND:return 1;
 	}
@@ -221,3 +456,4 @@ HWND CreateNuklearSurface(HWND parent,MainFrame *frame){
 
 void ResizeNuklearSurface(HWND surface,int width,int height){if(surface) SetWindowPos(surface,HWND_TOP,0,0,width,height,SWP_NOACTIVATE);}
 void DestroyNuklearSurface(HWND surface){if(surface&&IsWindow(surface)) DestroyWindow(surface);}
+void PostNuklearCommand(HWND surface,UINT id){if(surface&&IsWindow(surface))PostMessage(surface,WM_NUKLEAR_COMMAND,(WPARAM)id,0);}

@@ -56,8 +56,6 @@ public:
 
 private:
 
-	bool editorFontResourceLoaded;
-	string editorFontResourcePath;
 	void setDefault();
 	void createFonts();
 };
