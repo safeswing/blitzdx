@@ -110,10 +110,11 @@ TNode *ArrayVarNode::translate( Codegen *g ){
 			TNode *s=mem( add( global( "_a"+ident ),iconst( scaleBase+(k-1)*4 ) ) );
 			e=add( t,mul( e,s ) );
 		}
-		if( g->debug ){
-			TNode *s=mem( add( global( "_a"+ident ),iconst( scaleBase+k*4 ) ) );
-			t=jumpge( e,s,"__bbArrayBoundsEx" );
-		}else t=e;
+		// Bounds checks protect release builds too. The unsigned >= codegen
+		// also rejects negative indices before they can address memory before
+		// the array.
+		TNode *s=mem( add( global( "_a"+ident ),iconst( scaleBase+k*4 ) ) );
+		t=jumpge( e,s,"__bbArrayBoundsEx" );
 	}
 	TNode *arrayBase=mem( global( "_a"+ident ) );
 	arrayBase->valueKind=TVK_POINTER;
@@ -149,9 +150,10 @@ void FieldVarNode::inferType( Type *type ){
 
 TNode *FieldVarNode::translate( Codegen *g ){
 	TNode *t=expr->translate( g );
-	if( g->debug ) t=jumpf( t,"__bbNullObjEx" );
+	// Null checks are safety guards, not debugger-only instrumentation.
+	t=jumpf( t,"__bbNullObjEx" );
 	t=mem( t );	t->valueKind=TVK_POINTER;
-	if( g->debug ) t=jumpf( t,"__bbNullObjEx" );
+	t=jumpf( t,"__bbNullObjEx" );
 	return add( t,iconst( sem_field->offset ) );
 }
 
@@ -167,7 +169,7 @@ void VectorVarNode::semant( Environ *e ){
 	exprs->castTo( Type::int_type,e );
 	for( int k=0;k<exprs->size();++k ){
 		if( ConstNode *t=exprs->exprs[k]->constNode() ){
-			if( t->intValue()>=vec_type->sizes[k] ){
+			if( t->intValue()<0 || t->intValue()>=vec_type->sizes[k] ){
 				ex( "Blitz array subscript out of range" );
 			}
 		}
@@ -190,9 +192,7 @@ TNode *VectorVarNode::translate( Codegen *g ){
 			p=iconst( t->intValue() * sz );
 		}else{
 			p=e->translate( g );
-			if( g->debug ){
-				p=jumpge( p,iconst( vec_type->sizes[k] ),"__bbVecBoundsEx" );
-			}
+			p=jumpge( p,iconst( vec_type->sizes[k] ),"__bbVecBoundsEx" );
 			p=mul( p,iconst( sz ) );
 		}
 		sz=sz*vec_type->sizes[k];

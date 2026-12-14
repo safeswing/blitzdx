@@ -67,64 +67,42 @@ static inline void debugBrush( Brush *b ){
 	if( debug && !brush_set.count( b ) ) RTEX( "Brush does not exist" );
 }
 static inline void debugEntity( Entity *e ){
-	if( debug && !entity_set.count(e) ) RTEX( "Entity does not exist" );
+	if( !entity_set.count(e) ) RTEX( "Entity is invalid or has been deleted" );
 }
 static inline void debugParent( Entity *e ){
-	if( debug ){
-		debug3d();
-		if( e && !entity_set.count(e) ) RTEX( "Parent entity does not exist" );
-	}
+	if( debug ) debug3d();
+	if( e && !entity_set.count(e) ) RTEX( "Parent entity is invalid or has been deleted" );
 }
 static inline void debugMesh( MeshModel *m ){
-	if( debug ){
-		debugEntity(m);if( !m->getMeshModel() ) RTEX( "Entity is not a mesh" );
-	}
+	debugEntity(m);if( debug && !m->getMeshModel() ) RTEX( "Entity is not a mesh" );
 }
 static inline void debugObject( Object *o ){
-	if( debug ){
-		debugEntity(o);if( !o->getObject() ) RTEX( "Entity is not an object" );
-	}
+	debugEntity(o);if( debug && !o->getObject() ) RTEX( "Entity is not an object" );
 }
 static inline void debugColl( Object *o,int index ){
-	if( debug ){
-		debugObject(o);
-		if( index<1 || index>o->getCollisions().size() ) RTEX( "Collision index out of range" );
-	}
+	debugObject(o);
+	if( debug && (index<1 || index>o->getCollisions().size()) ) RTEX( "Collision index out of range" );
 }
 static inline void debugCamera( Camera *c ){
-	if( debug ){
-		debugEntity(c);if( !c->getCamera() ) RTEX( "Entity is not a camera" );
-	}
+	debugEntity(c);if( debug && !c->getCamera() ) RTEX( "Entity is not a camera" );
 }
 static inline void debugLight( Light *l ){
-	if( debug ){
-		debugEntity(l);if( !l->getLight() ) RTEX( "Entity is not a light" );
-	}
+	debugEntity(l);if( debug && !l->getLight() ) RTEX( "Entity is not a light" );
 }
 static inline void debugModel( Model *m ){
-	if( debug ){
-		debugEntity(m);if( !m->getModel() ) RTEX( "Entity is not a model" );
-	}
+	debugEntity(m);if( debug && !m->getModel() ) RTEX( "Entity is not a model" );
 }
 static inline void debugSprite( Sprite *s ){
-	if( debug ){
-		debugModel(s);if( !s->getSprite() ) RTEX( "Entity is not a sprite" );
-	}
+	debugModel(s);if( debug && !s->getSprite() ) RTEX( "Entity is not a sprite" );
 }
 static inline void debugMD2( MD2Model *m ){
-	if( debug ){
-		debugModel(m);if( !m->getMD2Model() ) RTEX( "Entity is not an MD2 Model" );
-	}
+	debugModel(m);if( debug && !m->getMD2Model() ) RTEX( "Entity is not an MD2 Model" );
 }
 static inline void debugBSP( Q3BSPModel *m ){
-	if( debug ){
-		debugModel(m);if( !m->getBSPModel() ) RTEX( "Entity is not a BSP Model" );
-	}
+	debugModel(m);if( debug && !m->getBSPModel() ) RTEX( "Entity is not a BSP Model" );
 }
 static inline void debugTerrain( Terrain *t ){
-	if( debug ){
-		debugModel(t);if( !t->getTerrain() ) RTEX( "Entity is not a terrain" );
-	}
+	debugModel(t);if( debug && !t->getTerrain() ) RTEX( "Entity is not a terrain" );
 }
 static inline void debugSegs( int n ){
 	if( debug ){
@@ -179,7 +157,7 @@ static void collapseMesh( MeshModel *mesh,Entity *e ){
 }
 
 static void insert( Entity *e ){
-	if( debug ) entity_set.insert( e );
+	entity_set.insert( e );
 	e->setVisible(true);
 	e->setEnabled(true);
 	e->getObject()->reset();
@@ -199,7 +177,7 @@ static void erase( Entity *e ){
 		erase( p );
 	}
 	if( e->getListener() ) listener=0;
-	if( debug ) entity_set.erase( e );
+	entity_set.erase( e );
 }
 
 static Entity *findChild( Entity *e,const string &t ){
@@ -627,19 +605,19 @@ Entity *  bbCreateCube( Entity *p ){
 }
 
 Entity *  bbCreateSphere( int segs,Entity *p ){
-	if( debug ){ debugParent(p);if( segs<2 || segs>100 ) RTEX( "Illegal number of segments" ); }
+	debugParent(p);if( debug && (segs<2 || segs>100) ) RTEX( "Illegal number of segments" );
 	Entity *e=MeshUtil::createSphere( Brush(),segs );
 	return insertEntity( e,p );
 }
 
 Entity *  bbCreateCylinder( int segs,int solid,Entity *p ){
-	if( debug ){ debugParent(p);if( segs<3 || segs>100 ) RTEX( "Illegal number of segments" ); }
+	debugParent(p);if( debug && (segs<3 || segs>100) ) RTEX( "Illegal number of segments" );
 	Entity *e=MeshUtil::createCylinder( Brush(),segs,!!solid );
 	return insertEntity( e,p );
 }
 
 Entity *  bbCreateCone( int segs,int solid,Entity *p ){
-	if( debug ){ debugParent(p);if( segs<3 || segs>100 ) RTEX( "Illegal number of segments" ); }
+	debugParent(p);if( debug && (segs<3 || segs>100) ) RTEX( "Illegal number of segments" );
 	Entity *e=MeshUtil::createCone( Brush(),segs,!!solid );
 	return insertEntity( e,p );
 }
@@ -699,13 +677,13 @@ void  bbFlipMesh( MeshModel *m ){
 }
 
 void  bbPaintMesh( MeshModel *m,Brush *b ){
-	if( debug ){ debugMesh(m);debugBrush(b); }
+	debugMesh(m);if( debug ) debugBrush(b);
 	m->paint( *b );
 }
 
 void  bbAddMesh( MeshModel *src,MeshModel *dest ){
+	debugMesh(src);debugMesh(dest);
 	if( debug ){
-		debugMesh(src);debugMesh(dest); 
 		if( src==dest ) RTEX( "A mesh cannot be added to itself" );
 	}
 
@@ -738,7 +716,7 @@ float  bbMeshDepth( MeshModel *m ){
 }
 
 int  bbMeshesIntersect( MeshModel *a,MeshModel *b ){
-	if( debug ){ debugMesh(a);debugMesh(b); }
+	debugMesh(a);debugMesh(b);
 	return a->intersects( *b );
 }
 
@@ -748,8 +726,8 @@ int  bbCountSurfaces( MeshModel *m ){
 }
 
 Surface *  bbGetSurface( MeshModel *m,int index ){
+	debugMesh(m);
 	if( debug ){
-		debugMesh(m);
 		if( index<1 || index>m->getSurfaces().size() ){
 			RTEX( "Surface Index out of range" );
 		}
@@ -758,9 +736,7 @@ Surface *  bbGetSurface( MeshModel *m,int index ){
 }
 
 void bbMeshCullBox( MeshModel *m,float x,float y,float z,float width,float height,float depth ){
-	if( debug ){
-		debugMesh( m );
-	}
+	debugMesh(m);
 	m->setCullBox( Box( Vector(x,y,z),Vector(x+width,y+height,z+depth) ) );
 }
 
@@ -769,12 +745,12 @@ void bbMeshCullBox( MeshModel *m,float x,float y,float z,float width,float heigh
 // SURFACE COMMANDS //
 //////////////////////
 Surface *  bbFindSurface( MeshModel *m,Brush *b ){
-	if( debug ){ debugMesh(m);debugBrush(b); }
+	debugMesh(m);if( debug ) debugBrush(b);
 	return m->findSurface(*b);
 }
 
 Surface *  bbCreateSurface( MeshModel *m,Brush *b ){
-	if( debug ){ debugMesh(m);if( b ) debugBrush(b); }
+	debugMesh(m);if( debug && b ) debugBrush(b);
 	Surface *s=b ? m->createSurface( *b ) : m->createSurface( Brush() );
 	return s;
 }
@@ -1075,13 +1051,13 @@ Entity *  bbEntityPick( Object *src,float range ){
 }
 
 int  bbEntityVisible( Object *src,Object *dest ){
-	if( debug ){ debugObject(src);debugObject(dest); }
+	debugObject(src);debugObject(dest);
 
 	return world->checkLOS( src,dest ) ? 1 : 0;
 }
 
 int  bbEntityInView( Entity *e,Camera *c ){
-	if( debug ){ debugEntity(e);debugCamera(c); }
+	debugEntity(e);debugCamera(c);
 	if( Model *p=e->getModel() ){
 		if( MeshModel *m=p->getMeshModel() ){
 			const Box &b=m->getBox();
@@ -1234,7 +1210,7 @@ Entity *  bbCreateMirror( Entity *p ){
 // PLANE COMMANDS //
 ////////////////////
 Entity *  bbCreatePlane( int segs,Entity *p ){
-	if( debug ) debugParent(p);
+	debugParent(p);
 	// PlaneModel owns a dynamically sized (segments+1)^2 frustum grid.
 	// Keep a bounded range so mesh vertex/index capacities remain safe in
 	// Release builds too; do not rely on debug-only argument validation.
@@ -1395,8 +1371,8 @@ void  bbModifyTerrain( Terrain *t,int x,int z,float h,int realtime ){
 // AUDIO COMMANDS //
 ////////////////////
 Entity *  bbCreateListener( Entity *p,float roll,float dopp,float dist ){
+	debugParent(p);
 	if( debug ){
-		debugParent(p);
 		if( listener ) RTEX( "Listener already created" );
 	}
 	listener=d_new Listener( roll,dopp,dist );
@@ -1404,8 +1380,8 @@ Entity *  bbCreateListener( Entity *p,float roll,float dopp,float dist ){
 }
 
 gxChannel *  bbEmitSound( gxSound *sound,Object *o ){
+	debugObject(o);
 	if( debug ){
-		debugObject(o);
 		if( !listener ) RTEX( "No Listener created" );
 	}
 	return o->emitSound( sound );
@@ -1415,10 +1391,7 @@ gxChannel *  bbEmitSound( gxSound *sound,Object *o ){
 // ENTITY COMMANDS //
 /////////////////////
 Entity *  bbCopyEntity( Entity *e,Entity *p ){
-	if( debug ){
-		debugEntity(e);
-		debugParent(p); 
-	}
+	debugEntity(e);debugParent(p);
 	Entity *t=e->getObject()->copy();
 	if( !t ) return 0;
 	return insertEntity( t,p );
@@ -1426,10 +1399,8 @@ Entity *  bbCopyEntity( Entity *e,Entity *p ){
 
 void  bbFreeEntity( Entity *e ){
 	if( !e ) return;
-	if( debug ){
-		debugEntity(e);
-		erase(e);
-	}
+	debugEntity(e);
+	erase(e);
 	delete e;
 }
 
@@ -1447,9 +1418,8 @@ void  bbShowEntity( Entity *e ){
 }
 
 void  bbEntityParent( Entity *e,Entity *p,int global ){
+	debugEntity(e);debugParent(p);
 	if( debug ){
-		debugEntity(e);
-		debugParent(p);
 		Entity *t=p;
 		while( t ){
 			if( t==e ){
@@ -1589,8 +1559,8 @@ int  bbAnimating( Object *o ){
 // ENTITY SPECIAL FX COMMANDS //
 ////////////////////////////////
 void  bbPaintEntity( Model *m,Brush *b ){
+	debugModel(m);
 	if( debug ){
-		debugModel(m);
 		debugBrush(b);
 	}
 	m->setBrush( *b );
@@ -1643,8 +1613,8 @@ void  bbEntityAutoFade( Model *m,float nr,float fr ){
 }
 
 void  bbEntityOrder( Object *o,int n ){
+	debugEntity(o);
 	if( debug ){
-		debugEntity(o);
 		if( !o->getModel() && !o->getCamera() ){
 			RTEX( "Entity is not a model or camera" );
 		}
@@ -1706,30 +1676,24 @@ float  bbGetMatElement( Entity *e,int row,int col ){
 }
 
 void  bbTFormPoint( float x,float y,float z,Entity *src,Entity *dest ){
-	if( debug ){
-		if( src ) debugEntity(src);
-		if( dest ) debugEntity(dest);
-	}
+	if( src ) debugEntity(src);
+	if( dest ) debugEntity(dest);
 	tformed=Vector( x,y,z );
 	if( src ) tformed=src->getWorldTform() * tformed;
 	if( dest ) tformed=-dest->getWorldTform() * tformed;
 }
 
 void  bbTFormVector( float x,float y,float z,Entity *src,Entity *dest ){
-	if( debug ){
-		if( src ) debugEntity(src);
-		if( dest ) debugEntity(dest);
-	}
+	if( src ) debugEntity(src);
+	if( dest ) debugEntity(dest);
 	tformed=Vector( x,y,z );
 	if( src ) tformed=src->getWorldTform().m * tformed;
 	if( dest ) tformed=-dest->getWorldTform().m * tformed;
 }
 
 void  bbTFormNormal( float x,float y,float z,Entity *src,Entity *dest ){
-	if( debug ){
-		if( src ) debugEntity(src);
-		if( dest ) debugEntity(dest);
-	}
+	if( src ) debugEntity(src);
+	if( dest ) debugEntity(dest);
 	tformed=Vector( x,y,z );
 	if( src ) tformed=(src->getWorldTform().m).cofactor() * tformed;
 	if( dest ) tformed=(-dest->getWorldTform().m).cofactor() * tformed;
@@ -1791,8 +1755,8 @@ static void entityType( Entity *e,int type ){
 }
 
 void  bbEntityType( Object *o,int type,int recurs ){
+	debugObject(o);
 	if( debug ){
-		debugObject(o);
 		if( type<0 || type>999 ) RTEX( "EntityType ID must be in the range 0...999" );
 	}
 	if( recurs ) entityType( o,type );
@@ -1961,7 +1925,7 @@ void  bbRotateEntity( Entity *e,float p,float y,float r,int global ){
 }
 
 void  bbPointEntity( Entity *e,Entity *t,float roll ){
-	if( debug ){ debugEntity(e);debugEntity(t); }
+	debugEntity(e);debugEntity(t);
 	Vector v=t->getWorldTform().v-e->getWorldTform().v;
 	e->setWorldRotation( rotationQuat( v.pitch(),v.yaw(),roll*dtor ) );
 }

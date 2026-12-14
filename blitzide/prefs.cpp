@@ -97,10 +97,9 @@ void Prefs::open(){
 			extraPrefsLines.push_back( t+"\t"+remainder );
 		}
 	}
-	// Preference files written before the DX12-default migration contain a
-	// renderer=directx7 value even when the user never selected it. Honor only
-	// choices explicitly saved by the updated IDE.
-	if( !rendererExplicit || (renderer!="directx7" && renderer!="directx12") )
+	// DX7 is currently unavailable. Normalize old and explicit DX7 preferences
+	// to DX12 so the IDE never launches a game with the disabled renderer.
+	if( !rendererExplicit || renderer!="directx12" )
 		renderer="directx12";
 	// Start with the requested white editor canvas, regardless of an older theme setting.
 	rgb_bkgrnd=RGB(255,255,255);

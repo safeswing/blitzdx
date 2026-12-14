@@ -6,6 +6,8 @@
 #include "htmlhelp.h"
 #include "tabber.h"
 
+struct NuklearConsoleEntry{string summary,details,file;int line,column;bool warning;NuklearConsoleEntry():line(0),column(0),warning(false){}};
+
 class MainFrame : public CFrameWnd,public HelpListener,EditorListener,TabberListener{
 public:
 	MainFrame();
@@ -34,6 +36,12 @@ public:
 	string nuklearAlertTitle()const;
 	string nuklearAlertMessage()const;
 	void clearNuklearAlert();
+	int nuklearConsoleCount()const;
+	NuklearConsoleEntry nuklearConsoleEntry(int index)const;
+	void addNuklearConsoleEntry(bool warning,const string &summary,const string &details,const string &file="",int line=0,int column=0);
+	void clearNuklearConsole();
+	void refreshNuklearConsole();
+	void openNuklearConsoleLocation(int index);
 	bool nuklearCloseConfirmationPending()const;
 	string nuklearCloseConfirmationText()const;
 	void resolveNuklearCloseConfirmation(int response);
@@ -106,6 +114,7 @@ public:
 	afx_msg void OnActivate( UINT state,CWnd *other,BOOL min );
 	afx_msg LRESULT OnNuklearCloseResponse(WPARAM response,LPARAM);
 	afx_msg LRESULT OnNuklearPublishResponse(WPARAM response,LPARAM);
+	afx_msg BOOL OnCopyData(CWnd *sender,COPYDATASTRUCT *data);
 
 private:
 	Tabber tabber;
@@ -125,12 +134,14 @@ private:
 
 	bool exit_flag;
 	HWND nuklearSurface;
+	HWND consolePane;
 	bool nuklearMenuPopup;
 	bool compilerBusy,nuklearAlertOpen;
 	bool closeConfirmOpen,pendingExit,pendingCloseAll;
 	bool publishConfirmOpen;
 	int closeConfirmIndex;
 	string operationStatus,alertTitle,alertMessage;
+	vector<NuklearConsoleEntry> consoleEntries;
 
 	void insertRecent( const string &f );
 	void applyNavigatorToolbarStyle();
@@ -140,7 +151,7 @@ private:
 	void closeNow( int n );
 	bool save( int n );
 
-	void compile( const string &cmd );
+	bool compile( const string &cmd );
 	void build( bool exec,bool publish );
 
 	//editorlistener

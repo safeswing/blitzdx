@@ -730,10 +730,9 @@ void Editor::en_msgfilter( NMHDR *nmhdr,LRESULT *result ){
 		ClientToScreen( &p );
 
 		CMenu *menu=blitzIDE.mainFrame->GetMenu();
-
-		CMenu *edit=menu->GetSubMenu(1);
-
-		edit->TrackPopupMenu( TPM_LEFTALIGN,p.x,p.y,blitzIDE.mainFrame );
+		if(menu){
+			if(CMenu *edit=menu->GetSubMenu(1)) edit->TrackPopupMenu(TPM_LEFTALIGN,p.x,p.y,blitzIDE.mainFrame);
+		}
 
 	}else if( msg->msg==WM_CHAR ){
 		if( msg->wParam=='\t' ){

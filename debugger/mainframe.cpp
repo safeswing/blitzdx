@@ -20,6 +20,12 @@ enum{
 };
 
 IMPLEMENT_DYNAMIC( MainFrame,CFrameWnd )
+
+static BOOL CALLBACK findBlitzIDEConsole(HWND hwnd,LPARAM result){
+	if(GetPropW(hwnd,L"BlitzDXNuklearConsole")){*(HWND*)result=hwnd;return FALSE;}
+	return TRUE;
+}
+
 BEGIN_MESSAGE_MAP( MainFrame,CFrameWnd )
 	ON_WM_CREATE()
 	ON_WM_SIZE()
@@ -218,6 +224,8 @@ void MainFrame::debugLeave(){
 }
 
 void MainFrame::debugMsg( const char *msg,bool serious ){
+	HWND ide=0;EnumWindows(findBlitzIDEConsole,(LPARAM)&ide);
+	if(ide&&msg){struct RuntimeDiagnostic{char message[2048];char file[MAX_PATH];int line,column;};RuntimeDiagnostic report={};strncpy_s(report.message,msg,_TRUNCATE);if(cur_file)strncpy_s(report.file,cur_file,_TRUNCATE);report.line=((cur_pos>>16)&0xffff)+1;report.column=(cur_pos&0xffff)+1;COPYDATASTRUCT data={};data.dwData=0x42445831;data.lpData=&report;data.cbData=sizeof(report);SendMessageW(ide,WM_COPYDATA,(WPARAM)GetSafeHwnd(),(LPARAM)&data);}
 	if( serious ){
 		::MessageBoxW( 0,UTF8::convertToUtf16(msg).c_str(),L"Runtime Error",MB_OK|MB_ICONWARNING|MB_TOPMOST|MB_SETFOREGROUND );
 	}else{

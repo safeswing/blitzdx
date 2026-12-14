@@ -26,6 +26,7 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 const wchar_t *SurfaceClass=L"BlitzDXNuklearSurface";
+const wchar_t *ConsolePaneClass=L"BlitzDXConsolePane";
 const UINT FrameCount=2;
 const int TextLimit=1024*1024-1;
 struct MenuItem{const char *label;UINT id;};
@@ -51,6 +52,7 @@ struct SurfaceState{
 	int activeTab;
 	bool focusEditor;
 	bool initialized;
+	bool compactChrome;
 	bool reloadEditorNextFrame;
 	bool aboutOpen,settingsOpen;
 	bool rendererOpen,commandLineOpen,findOpen,findReplaceMode;
@@ -62,7 +64,7 @@ struct SurfaceState{
 	nk_bool optionAssociation,optionDirectSave,optionProfiling,optionNavigatorIcons;
 	int optionBackups;
 	string settingsError;
-	SurfaceState(MainFrame *owner):frame(owner),fenceEvent(0),rtvStride(0),width(0),height(0),context(0),text(TextLimit+1),textLength(0),activeTab(-1),focusEditor(false),initialized(false),reloadEditorNextFrame(false),aboutOpen(false),settingsOpen(false),rendererOpen(false),commandLineOpen(false),findOpen(false),findReplaceMode(false),developerOpen(false),developerAuthenticated(false),alertOpen(false),findMatchCase(false),findWholeWord(false),findPointCursor(true),rendererDX12(prefs.renderer!="directx7"),optionAssociation(prefs.registerBBFileAssociation),optionDirectSave(prefs.saveDirectToBB),optionProfiling(prefs.debuggerProfilingEnabled),optionNavigatorIcons(prefs.navigatorUseIcons),optionBackups(prefs.edit_backup){
+	SurfaceState(MainFrame *owner):frame(owner),fenceEvent(0),rtvStride(0),width(0),height(0),context(0),text(TextLimit+1),textLength(0),activeTab(-1),focusEditor(false),initialized(false),compactChrome(false),reloadEditorNextFrame(false),aboutOpen(false),settingsOpen(false),rendererOpen(false),commandLineOpen(false),findOpen(false),findReplaceMode(false),developerOpen(false),developerAuthenticated(false),alertOpen(false),findMatchCase(false),findWholeWord(false),findPointCursor(true),rendererDX12(nk_true),optionAssociation(prefs.registerBBFileAssociation),optionDirectSave(prefs.saveDirectToBB),optionProfiling(prefs.debuggerProfilingEnabled),optionNavigatorIcons(prefs.navigatorUseIcons),optionBackups(prefs.edit_backup){
 		memset(fenceValues,0,sizeof(fenceValues));memset(commandLineText,0,sizeof(commandLineText));memset(findText,0,sizeof(findText));memset(replaceText,0,sizeof(replaceText));memset(developerPassword,0,sizeof(developerPassword));text[0]=0;
 	}
 	~SurfaceState(){
@@ -76,7 +78,7 @@ static void loadEditor(SurfaceState *s);
 static void command(SurfaceState *s,UINT id){
 	if(id==ID_ABOUT){s->aboutOpen=true;return;}
 	if(id==ID_BLITZIDE_SETTINGS){s->optionAssociation=prefs.registerBBFileAssociation;s->optionDirectSave=prefs.saveDirectToBB;s->optionProfiling=prefs.debuggerProfilingEnabled;s->optionNavigatorIcons=prefs.navigatorUseIcons;s->optionBackups=prefs.edit_backup;s->settingsError.clear();s->settingsOpen=true;return;}
-	if(id==ID_CHANGE_RENDERER){s->rendererDX12=prefs.renderer!="directx7";s->rendererOpen=true;return;}
+	if(id==ID_CHANGE_RENDERER){s->rendererDX12=nk_true;s->rendererOpen=true;return;}
 	if(id==ID_COMMANDLINE){strncpy_s(s->commandLineText,sizeof(s->commandLineText),prefs.cmd_line.c_str(),_TRUNCATE);s->commandLineOpen=true;return;}
 	if(id==ID_FIND||id==ID_REPLACE){strncpy_s(s->findText,sizeof(s->findText),s->frame->nuklearFindText().c_str(),_TRUNCATE);strncpy_s(s->replaceText,sizeof(s->replaceText),s->frame->nuklearReplaceText().c_str(),_TRUNCATE);s->findReplaceMode=id==ID_REPLACE;s->findStatus.clear();s->findOpen=true;return;}
 	if(id==ID_DEVELOPER_ACCESS){memset(s->developerPassword,0,sizeof(s->developerPassword));s->developerError.clear();s->developerStatus.clear();s->developerAuthenticated=false;s->developerOpen=true;return;}
@@ -120,7 +122,7 @@ static void drawPanels(SurfaceState *s){
 		if(nk_begin_titled(ctx,"about-blitzdx","About BlitzDX",nk_rect((s->width-w)*.5f,(s->height-h)*.5f,w,h),NK_WINDOW_BORDER|NK_WINDOW_TITLE|NK_WINDOW_NO_SCROLLBAR|NK_WINDOW_CLOSABLE)){
 			nk_layout_row_dynamic(ctx,24,1);nk_label(ctx,"BlitzDX - Release Version",NK_TEXT_LEFT);
 			nk_layout_row_dynamic(ctx,22,1);nk_label(ctx,"Programming and design (BlitzDX): Safeswing/Unityzz",NK_TEXT_LEFT);
-			nk_layout_row_dynamic(ctx,22,1);nk_label(ctx,"Programming and design (Blitz3D): Mark Sibly",NK_TEXT_LEFT);
+			nk_layout_row_dynamic(ctx,22,1);nk_label(ctx,"Programming and design (Blitz3D): Mark Sibly (Rest in peace)",NK_TEXT_LEFT);
 			nk_layout_row_dynamic(ctx,22,1);nk_label(ctx,"Keeping this project alive: juanjpro",NK_TEXT_LEFT);
 			nk_layout_row_dynamic(ctx,38,1);nk_label_wrap(ctx,"Documentation: Mark Sibly, Simon Harrison, Paul Gerfen, Shane Monroe and the Blitz Doc Team (Blitz3D)");
 			nk_layout_row_dynamic(ctx,38,1);nk_label_wrap(ctx,"Testing and support: James Boyd, Simon Armstrong and the Blitz Dev Team (Blitz3D)");
@@ -134,7 +136,7 @@ static void drawPanels(SurfaceState *s){
 		if(nk_begin_titled(ctx,"blitzide-settings","BlitzDX IDE Settings",nk_rect((s->width-w)*.5f,(s->height-h)*.5f,w,h),NK_WINDOW_BORDER|NK_WINDOW_TITLE|NK_WINDOW_NO_SCROLLBAR|NK_WINDOW_CLOSABLE)){
 			nk_layout_row_dynamic(ctx,22,1);
 #ifdef _WIN64
-			nk_label(ctx,"Architecture: x64",NK_TEXT_LEFT);
+			nk_label(ctx,"Architecture: x64 (Always)",NK_TEXT_LEFT);
 #else
 			nk_label(ctx,"Architecture: x86",NK_TEXT_LEFT);
 #endif
@@ -156,9 +158,12 @@ static void drawPanels(SurfaceState *s){
 		float w=430,h=240;
 		if(nk_begin_titled(ctx,"renderer-settings","Graphics Renderer",nk_rect((s->width-w)*.5f,(s->height-h)*.5f,w,h),NK_WINDOW_BORDER|NK_WINDOW_TITLE|NK_WINDOW_NO_SCROLLBAR|NK_WINDOW_CLOSABLE)){
 			nk_layout_row_dynamic(ctx,24,1);nk_label(ctx,"Choose the preferred Graphics3D renderer.",NK_TEXT_LEFT);
-			nk_layout_row_dynamic(ctx,30,2);if(nk_option_label(ctx,"DirectX 12",s->rendererDX12))s->rendererDX12=nk_true;if(nk_option_label(ctx,"Legacy DirectX 7",!s->rendererDX12))s->rendererDX12=nk_false;
-			nk_layout_row_dynamic(ctx,38,1);nk_label_wrap(ctx,"DirectX 12 is used when supported. Unsupported modes fall back to Legacy DirectX 7.");
-			nk_layout_row_dynamic(ctx,30,2);if(nk_button_label(ctx,"Apply")){s->frame->nuklearApplyRenderer(s->rendererDX12?"directx12":"directx7");s->rendererOpen=false;}if(nk_button_label(ctx,"Cancel"))s->rendererOpen=false;
+			s->rendererDX12=nk_true;
+			nk_layout_row_begin(ctx,NK_DYNAMIC,30,2);nk_layout_row_push(ctx,0.5f);if(nk_option_label(ctx,"DirectX 12",nk_true))s->rendererDX12=nk_true;
+			nk_layout_row_push(ctx,0.5f);struct nk_rect dx7Bounds=nk_widget_bounds(ctx);nk_widget_disable_begin(ctx);nk_option_label(ctx,"Legacy DirectX 7",nk_false);nk_widget_disable_end(ctx);nk_layout_row_end(ctx);
+			if(nk_input_is_mouse_hovering_rect(&ctx->input,dx7Bounds))nk_tooltip(ctx,"DirectX 7 Is unsupported as of now.");
+			nk_layout_row_dynamic(ctx,38,1);nk_label_wrap(ctx,"DirectX 12 is the supported renderer. DirectX 7 is disabled.");
+			nk_layout_row_dynamic(ctx,30,2);if(nk_button_label(ctx,"Apply")){s->frame->nuklearApplyRenderer("directx12");s->rendererOpen=false;}if(nk_button_label(ctx,"Cancel"))s->rendererOpen=false;
 		}else s->rendererOpen=false;
 		nk_end(ctx);
 	}
@@ -321,6 +326,42 @@ static bool menu(SurfaceState *s,const char *title,const MenuItem *items,int cou
 	return open;
 }
 
+static void drawConsoleWarningIcon(struct nk_command_buffer *canvas,float x,float y,bool warning){
+	struct nk_color color=warning?nk_rgb(210,153,34):nk_rgb(248,81,73);
+	nk_fill_circle(canvas,nk_rect(x,y,14,14),color);
+	nk_stroke_line(canvas,x+7,y+3,x+7,y+8,1.6f,nk_rgb(31,35,42));
+	nk_fill_circle(canvas,nk_rect(x+6,y+10,2,2),nk_rgb(31,35,42));
+}
+
+static void drawConsole(SurfaceState *s,int height){
+	struct nk_context *ctx=s->context;
+	nk_layout_row_dynamic(ctx,height,1);
+	struct nk_rect panelBounds=nk_widget_bounds(ctx);
+	nk_fill_rect(nk_window_get_canvas(ctx),panelBounds,8,nk_rgb(24,28,35));
+	nk_stroke_rect(nk_window_get_canvas(ctx),panelBounds,8,1,nk_rgb(56,67,82));
+	if(nk_group_begin(ctx,"console-output",NK_WINDOW_BORDER|NK_WINDOW_NO_SCROLLBAR)){
+		nk_layout_row_begin(ctx,NK_DYNAMIC,26,3);nk_layout_row_push(ctx,0.18f);nk_label(ctx,"CONSOLE",NK_TEXT_LEFT);nk_layout_row_push(ctx,0.72f);string status=s->frame->nuklearStatus();nk_label(ctx,status.c_str(),NK_TEXT_LEFT);nk_layout_row_push(ctx,0.10f);
+		MenuItem actions[]={{"Clear Console",1},{"Refresh Console",2}};
+		if(nk_menu_begin_label(ctx,"...",NK_TEXT_CENTERED,nk_vec2(170,62))){for(int i=0;i<2;++i){nk_layout_row_dynamic(ctx,24,1);if(nk_menu_item_label(ctx,actions[i].label,NK_TEXT_LEFT)){if(actions[i].id==1)s->frame->clearNuklearConsole();else s->frame->refreshNuklearConsole();}}nk_menu_end(ctx);}
+		nk_layout_row_end(ctx);nk_rule_horizontal(ctx,nk_rgb(60,67,78),false);
+		int count=s->frame->nuklearConsoleCount(),first=max(0,count-5);
+		if(!count){nk_layout_row_dynamic(ctx,30,1);nk_label(ctx,"Build and runtime diagnostics will appear here.",NK_TEXT_LEFT);}
+		struct nk_style_button savedButton=ctx->style.button;
+		ctx->style.button.normal=nk_style_item_color(nk_rgba(0,0,0,0));ctx->style.button.hover=nk_style_item_color(nk_rgb(39,51,67));ctx->style.button.active=nk_style_item_color(nk_rgb(48,67,91));
+		ctx->style.button.text_normal=nk_rgb(224,230,239);ctx->style.button.text_hover=nk_rgb(242,246,252);ctx->style.button.text_active=nk_rgb(255,255,255);ctx->style.button.border=0;ctx->style.button.rounding=4;ctx->style.button.padding=nk_vec2(5,2);
+		float rowWidth=min(720.0f,max(0.0f,(float)s->width-48.0f));
+		for(int i=first;i<count;++i){NuklearConsoleEntry entry=s->frame->nuklearConsoleEntry(i);
+			string rowText=entry.summary;
+			if(!entry.file.empty()){char where[320];const char *base=entry.file.c_str();size_t slash=entry.file.find_last_of("\\/");if(slash!=string::npos)base=entry.file.c_str()+slash+1;sprintf_s(where,"%s:%d:%d",base,entry.line,entry.column);rowText+="  "+string(where);}
+			if(!entry.details.empty())rowText+="  "+entry.details;
+			nk_layout_row_begin(ctx,NK_STATIC,25,2);nk_layout_row_push(ctx,28);struct nk_rect icon=nk_widget_bounds(ctx);drawConsoleWarningIcon(nk_window_get_canvas(ctx),icon.x+2,icon.y+5,entry.warning);
+			nk_layout_row_push(ctx,max(0.0f,rowWidth-28));if(nk_button_label(ctx,rowText.c_str()))s->frame->openNuklearConsoleLocation(i);nk_layout_row_end(ctx);
+		}
+		ctx->style.button=savedButton;
+	}
+	nk_group_end(ctx);
+}
+
 static void draw(SurfaceState *s){
 	struct nk_context *ctx=s->context;
 	if(s->frame->nuklearAlertPending())s->alertOpen=true;
@@ -333,11 +374,13 @@ static void draw(SurfaceState *s){
 	ctx->style.window.spacing=nk_vec2(4,3);
 	ctx->style.window.border=0;
 	if(nk_begin(ctx,"BlitzDX",nk_rect(0,0,(float)width,(float)height),NK_WINDOW_NO_SCROLLBAR)){
+		float consoleHeight=s->compactChrome?0.0f:(float)min(190,max(130,height/3));
+		float contentHeight=(float)max(1,height-80-(int)consoleHeight-12);
 		nk_menubar_begin(ctx);
 		bool menuPopup=false;
 		MenuItem fileItems[]={{"New",ID_NEW},{"Open...",ID_OPEN},{0,0},{"Close",ID_CLOSE},{"Close All",ID_CLOSEALL},{0,0},{"Save",ID_SAVE},{"Save As...",ID_SAVEAS},{"Save All",ID_SAVEALL},{0,0},{"Next File",ID_CTRLTAB},{"Previous File",ID_CTRLSHIFTTAB},{0,0},{"Print...",ID_PRINT},{0,0},{"Exit",ID_EXIT}};
 		MenuItem editItems[]={{"Cut",ID_CUT},{"Copy",ID_COPY},{"Paste",ID_PASTE},{0,0},{"Select All",ID_SELECTALL},{0,0},{"Find...",ID_FIND},{"Find Next",ID_FINDNEXT},{"Replace...",ID_REPLACE},{0,0},{"Show Toolbars?",ID_ESCAPE}};
-		MenuItem programItems[]={{"Run program",ID_EXECUTE},{"Run program again",ID_REEXECUTE},{"Check for errors",ID_COMPILE},{"Create Executable...",ID_PUBLISH},{0,0},{"Program Command Line...",ID_COMMANDLINE},{prefs.prg_debug?"Debug Enabled?  [x]":"Debug Enabled?  [ ]",ID_DEBUG}};
+		MenuItem programItems[]={{"Run program",ID_EXECUTE},{"Run program again",ID_REEXECUTE},{"Check for errors",ID_COMPILE},{"Create Executable...",ID_PUBLISH},{0,0},{"Program Command Line...",ID_COMMANDLINE}};
 		MenuItem helpItems[]={{"Home",ID_HOME},{"Back",ID_BACK},{"Forward",ID_FORWARD},{0,0},{"Command Reference",ID_HELP_COMMANDS},{"Language Reference",ID_HELP_LANGUAGE},{"Autodoc",ID_AUTODOC},{"Credits",ID_HELP_CREDITS},{0,0},{"Quick command help",ID_QUICKHELP},{"About Blitz3D",ID_ABOUT},{"Developer Access",ID_DEVELOPER_ACCESS}};
 		MenuItem settingMenuEntries[]={{"BlitzDX IDE...",ID_BLITZIDE_SETTINGS},{0,0},{"Change Renderer...",ID_CHANGE_RENDERER}};
 		nk_layout_row_begin(ctx,NK_STATIC,25,6);
@@ -349,14 +392,14 @@ static void draw(SurfaceState *s){
 		nk_layout_row_push(ctx,55);menuPopup|=menu(s,"Help",helpItems,_countof(helpItems));
 		nk_layout_row_end(ctx);nk_menubar_end(ctx);
 		s->frame->setNuklearMenuPopup(menuPopup||s->aboutOpen||s->settingsOpen||s->rendererOpen||s->commandLineOpen||s->findOpen||s->developerOpen||s->alertOpen||s->frame->nuklearCloseConfirmationPending()||s->frame->nuklearPublishConfirmationPending());
-		nk_layout_row_static(ctx,28,64,8);
-		if(nk_button_label(ctx,"New")) command(s,ID_NEW);if(nk_button_label(ctx,"Open")) command(s,ID_OPEN);if(nk_button_label(ctx,"Save")) command(s,ID_SAVE);if(nk_button_label(ctx,"Close")) command(s,ID_CLOSE);if(nk_button_label(ctx,"Find")) command(s,ID_FIND);if(nk_button_label(ctx,"Run")) command(s,ID_EXECUTE);if(nk_button_label(ctx,"Compile")) command(s,ID_COMPILE);if(nk_button_label(ctx,"Debug")) command(s,ID_DEBUG);
+		nk_layout_row_static(ctx,28,64,7);
+		if(nk_button_label(ctx,"New")) command(s,ID_NEW);if(nk_button_label(ctx,"Open")) command(s,ID_OPEN);if(nk_button_label(ctx,"Save")) command(s,ID_SAVE);if(nk_button_label(ctx,"Close")) command(s,ID_CLOSE);if(nk_button_label(ctx,"Find")) command(s,ID_FIND);if(nk_button_label(ctx,"Run")) command(s,ID_EXECUTE);if(nk_button_label(ctx,"Build")) command(s,ID_COMPILE);
 		int tabs=s->frame->nuklearTabCount();
 		if(tabs){
 			nk_layout_row_dynamic(ctx,27,tabs);
 			for(int i=0;i<tabs;++i){struct nk_rect tabRect=nk_widget_bounds(ctx);string label=s->frame->nuklearTabText(i);if(nk_button_label(ctx,label.c_str())){s->frame->nuklearSelectTab(i);loadEditor(s);}if(i==s->frame->nuklearCurrentTab()){float pulse=.5f+.5f*(float)sin(GetTickCount64()/240.0);struct nk_rect marker=nk_rect(tabRect.x+3,tabRect.y+tabRect.h-3,max(0.0f,tabRect.w-6),2);nk_fill_rect(nk_window_get_canvas(ctx),marker,1,nk_rgb((int)(86+42*pulse),(int)(127+45*pulse),(int)(168+40*pulse)));}}
 			if(s->frame->nuklearCurrentIsEditor()){
-			float editorHeight=(float)max(100,height-110);
+			float editorHeight=contentHeight;
 			int lineCount=1;for(int i=0;i<s->textLength;++i) if(s->text[i]=='\n') ++lineCount;
 			nk_layout_row_begin(ctx,NK_STATIC,editorHeight,2);
 			nk_layout_row_push(ctx,42);
@@ -383,10 +426,15 @@ static void draw(SurfaceState *s){
 			float originX=textClip.x-ctx->text_edit.scrollbar.x;
 			float originY=textClip.y;
 			int lineNo=0;
+			int selectionStart=min(ctx->text_edit.select_start,ctx->text_edit.select_end),selectionEnd=max(ctx->text_edit.select_start,ctx->text_edit.select_end);
 			for(int start=0;start<s->textLength;){
 				int end=start;while(end<s->textLength&&s->text[end]!='\n'&&s->text[end]!='\r')++end;
 				float y=originY+lineNo*rowHeight-scrollY;
-				if(y+rowHeight>=textClip.y&&y<=textClip.y+textClip.h)drawSyntaxLine(s,textClip,originX,y,s->text.data()+start,end-start);
+				if(y+rowHeight>=textClip.y&&y<=textClip.y+textClip.h){
+					int selectedBegin=max(selectionStart,start),selectedEndOnLine=min(selectionEnd,end);
+					if(selectedEndOnLine>selectedBegin){float sx=originX+textWidth(font,s->text.data()+start,selectedBegin-start);float sw=textWidth(font,s->text.data()+selectedBegin,selectedEndOnLine-selectedBegin);nk_fill_rect(canvas,nk_rect(sx,y,max(1.0f,sw),rowHeight),0,nk_rgba(54,105,177,190));}
+					drawSyntaxLine(s,textClip,originX,y,s->text.data()+start,end-start);
+				}
 				while(end<s->textLength&&(s->text[end]=='\n'||s->text[end]=='\r')){if(s->text[end]=='\n')++lineNo;++end;}
 				if(end==start&&end<s->textLength)++end;
 				start=end;
@@ -407,11 +455,11 @@ static void draw(SurfaceState *s){
 			if(ctx->text_edit.active&&(GetTickCount64()/500)%2==0){float cx=originX+textWidth(font,s->text.data()+cursorStart,cursor-cursorStart);float cy=originY+cursorLine*rowHeight-scrollY;if(cy>=textClip.y&&cy+rowHeight<=textClip.y+textClip.h)nk_stroke_line(canvas,cx,cy+1,cx,cy+rowHeight-1,1.2f,nk_rgb(220,224,232));}
 			nk_push_scissor(canvas,previousClip);
 			nk_layout_row_end(ctx);
-			}else{nk_layout_row_dynamic(ctx,24,1);nk_label(ctx,"Help",NK_TEXT_LEFT);}
-		}else{nk_layout_row_dynamic(ctx,27,1);nk_label(ctx,"Welcome to BlitzDX",NK_TEXT_LEFT);nk_layout_row_dynamic(ctx,24,1);nk_label(ctx,"Open or create a BlitzBasic file to start editing.",NK_TEXT_LEFT);}
+			}else{nk_layout_row_dynamic(ctx,contentHeight,1);nk_spacing(ctx,1);}
+		}else{nk_layout_row_dynamic(ctx,contentHeight,1);nk_label(ctx,"Open or create a BlitzBasic file to start editing.",NK_TEXT_LEFT);}
 		s->text[s->textLength]=0;
 		if(tabs&&s->frame->nuklearCurrentIsEditor()){string edited(s->text.data(),s->textLength);if(edited!=s->lastSyncedText){s->frame->nuklearSetText(edited,ctx->text_edit.cursor);s->lastSyncedText.swap(edited);}s->frame->nuklearSetSelection(ctx->text_edit.cursor,ctx->text_edit.select_start,ctx->text_edit.select_end);}
-		nk_layout_row_dynamic(ctx,21,1);string status=s->frame->nuklearStatus();nk_label(ctx,status.c_str(),NK_TEXT_LEFT);
+		if(!s->compactChrome)drawConsole(s,(int)consoleHeight);
 	}
 	nk_end(ctx);
 	ctx->style.window.padding=oldPadding;
@@ -445,6 +493,48 @@ static LRESULT CALLBACK surfaceProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
 	}
 	return DefWindowProc(hwnd,msg,wp,lp);
 }
+
+static LRESULT CALLBACK consolePaneProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
+	MainFrame *frame=(MainFrame*)GetWindowLongPtr(hwnd,GWLP_USERDATA);
+	if(msg==WM_NCCREATE){CREATESTRUCTW *create=(CREATESTRUCTW*)lp;frame=(MainFrame*)create->lpCreateParams;SetWindowLongPtr(hwnd,GWLP_USERDATA,(LONG_PTR)frame);}
+	switch(msg){
+	case WM_ERASEBKGND:return 1;
+	case WM_PAINT:{
+		PAINTSTRUCT ps;HDC dc=BeginPaint(hwnd,&ps);RECT r;GetClientRect(hwnd,&r);
+		HBRUSH bg=CreateSolidBrush(RGB(24,28,35)),header=CreateSolidBrush(RGB(31,36,45));
+		FillRect(dc,&r,bg);RECT hr=r;hr.bottom=min(r.bottom,36);FillRect(dc,&hr,header);
+		SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(227,233,242));
+		HFONT title=CreateFontW(-15,0,0,0,FW_BOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,FF_MODERN,L"Cascadia Code");
+		HFONT body=CreateFontW(-14,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,FF_MODERN,L"Cascadia Code");
+		HFONT regular=(HFONT)SelectObject(dc,title);RECT tx={14,0,r.right-150,35};DrawTextA(dc,"CONSOLE",-1,&tx,DT_LEFT|DT_VCENTER|DT_SINGLELINE);
+		SelectObject(dc,body);SetTextColor(dc,RGB(151,164,181));string status=frame?frame->nuklearStatus():"Ready";RECT sr={110,0,r.right-52,35};DrawTextA(dc,status.c_str(),(int)status.size(),&sr,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+		HPEN hp=CreatePen(PS_SOLID,1,RGB(56,67,82));HPEN oldPen=(HPEN)SelectObject(dc,hp);MoveToEx(dc,0,35,0);LineTo(dc,r.right,35);
+		for(int k=0;k<3;++k){HBRUSH dot=CreateSolidBrush(RGB(177,190,207));HBRUSH oldBrush=(HBRUSH)SelectObject(dc,dot);int x=r.right-24+k*5;Ellipse(dc,x,15,x+3,18);SelectObject(dc,oldBrush);DeleteObject(dot);}
+		int rowRight=min(r.right-8,734);
+		if(frame){int count=frame->nuklearConsoleCount(),first=max(0,count-5),visible=max(0,(r.bottom-42)/27);first=max(first,count-visible);
+			if(!count){SetTextColor(dc,RGB(135,148,166));RECT empty={15,46,r.right-15,r.bottom-6};DrawTextA(dc,"Run or build a program to see diagnostics here.",-1,&empty,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);}
+			for(int i=first;i<count;++i){int y=42+(i-first)*27;NuklearConsoleEntry entry=frame->nuklearConsoleEntry(i);
+				RECT row={6,y+1,rowRight,y+25};HBRUSH rowBrush=CreateSolidBrush(RGB(31,36,45));FillRect(dc,&row,rowBrush);DeleteObject(rowBrush);
+				HBRUSH icon=CreateSolidBrush(entry.warning?RGB(210,153,34):RGB(248,81,73));HBRUSH oldBrush=(HBRUSH)SelectObject(dc,icon);HPEN noPen=(HPEN)SelectObject(dc,GetStockObject(NULL_PEN));Ellipse(dc,14,y+5,28,y+19);SelectObject(dc,oldBrush);SelectObject(dc,noPen);DeleteObject(icon);
+				HPEN mark=CreatePen(PS_SOLID,2,RGB(24,28,35));oldPen=(HPEN)SelectObject(dc,mark);MoveToEx(dc,21,y+8,0);LineTo(dc,21,y+13);Ellipse(dc,20,y+15,22,y+17);SelectObject(dc,oldPen);DeleteObject(mark);
+				SelectObject(dc,title);SetTextColor(dc,RGB(230,235,243));RECT summary={38,y,rowRight-14,y+26};DrawTextA(dc,entry.summary.c_str(),(int)entry.summary.size(),&summary,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+				SIZE summarySize={0,0};GetTextExtentPoint32A(dc,entry.summary.c_str(),(int)entry.summary.size(),&summarySize);
+				string detail=entry.details;if(!entry.file.empty()){char location[320];const char *base=entry.file.c_str();size_t slash=entry.file.find_last_of("\\/");if(slash!=string::npos)base=entry.file.c_str()+slash+1;sprintf_s(location,"%s:%d:%d  ",base,entry.line,entry.column);detail=string(location)+detail;}
+				SelectObject(dc,body);SetTextColor(dc,RGB(190,201,216));int detailX=min(rowRight-14,38+summarySize.cx+14);RECT dr={detailX,y,rowRight-14,y+26};DrawTextA(dc,detail.c_str(),(int)detail.size(),&dr,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+			}
+		}
+		SelectObject(dc,regular);SelectObject(dc,GetStockObject(BLACK_PEN));DeleteObject(title);DeleteObject(body);DeleteObject(hp);DeleteObject(bg);DeleteObject(header);EndPaint(hwnd,&ps);return 0;
+	}
+	case WM_LBUTTONUP:{int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);if(!frame) return 0;
+		RECT client;GetClientRect(hwnd,&client);
+		int rowRight=min(client.right-8,734);
+		if(y<36&&x>=client.right-42){HMENU menu=CreatePopupMenu();AppendMenuW(menu,MF_STRING,1,L"Clear Console");AppendMenuW(menu,MF_STRING,2,L"Refresh Console");POINT p={x,y};ClientToScreen(hwnd,&p);UINT action=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,hwnd,0);DestroyMenu(menu);if(action==1)frame->clearNuklearConsole();else if(action==2)frame->refreshNuklearConsole();return 0;}
+		int count=frame->nuklearConsoleCount(),first=max(0,count-5),visible=max(0,(client.bottom-42)/27);first=max(first,count-visible);int row=(y-42)/27,index=first+row;if(y>=42&&x<=rowRight&&row>=0&&index<count)frame->openNuklearConsoleLocation(index);return 0;
+	}
+	case WM_SIZE:InvalidateRect(hwnd,0,FALSE);return 0;
+	}
+	return DefWindowProc(hwnd,msg,wp,lp);
+}
 }
 
 HWND CreateNuklearSurface(HWND parent,MainFrame *frame){
@@ -454,6 +544,13 @@ HWND CreateNuklearSurface(HWND parent,MainFrame *frame){
 	if(!hwnd) delete state;else SetFocus(hwnd);return hwnd;
 }
 
+HWND CreateNuklearConsolePane(HWND parent,MainFrame *frame){
+	static bool registered=false;if(!registered){WNDCLASSW wc={};wc.lpfnWndProc=consolePaneProc;wc.hInstance=GetModuleHandle(0);wc.lpszClassName=ConsolePaneClass;wc.hCursor=LoadCursor(0,IDC_ARROW);if(!RegisterClassW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return 0;registered=true;}
+	HWND hwnd=CreateWindowExW(0,ConsolePaneClass,L"",WS_CHILD|WS_CLIPSIBLINGS,0,0,0,0,parent,0,GetModuleHandle(0),frame);return hwnd;
+}
+
 void ResizeNuklearSurface(HWND surface,int width,int height){if(surface) SetWindowPos(surface,HWND_TOP,0,0,width,height,SWP_NOACTIVATE);}
+void ResizeNuklearConsolePane(HWND pane,int y,int width,int height,bool show){if(!pane)return;UINT flags=SWP_NOACTIVATE|(show?SWP_SHOWWINDOW:SWP_HIDEWINDOW);SetWindowPos(pane,HWND_TOP,0,y,width,height,flags);if(show)InvalidateRect(pane,0,FALSE);}
+void SetNuklearCompactChrome(HWND surface,bool compact){if(!surface)return;SurfaceState *s=(SurfaceState*)GetWindowLongPtr(surface,GWLP_USERDATA);if(s){s->compactChrome=compact;InvalidateRect(surface,0,FALSE);}}
 void DestroyNuklearSurface(HWND surface){if(surface&&IsWindow(surface)) DestroyWindow(surface);}
 void PostNuklearCommand(HWND surface,UINT id){if(surface&&IsWindow(surface))PostMessage(surface,WM_NUKLEAR_COMMAND,(WPARAM)id,0);}

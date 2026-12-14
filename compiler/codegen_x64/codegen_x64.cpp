@@ -528,7 +528,9 @@ void Codegen_x64::compileValue(TNode *node) {
         emit("\tmov ecx,eax\n");
         emit(std::string("\tmov rax,qword ") + memoryOperand(tempDisplacement(indexSlot)) + "\n");
         emit("\tcmp eax,ecx\n");
-        emit(std::string("\tjge ") + node->sconst + "\n");
+        // Array indexes are 32-bit values. An unsigned comparison also
+        // rejects negative indexes, which appear larger than any valid size.
+        emit(std::string("\tjae ") + node->sconst + "\n");
         releaseTemp();
         return;
     }
@@ -696,7 +698,7 @@ void Codegen_x64::compileStatement(TNode *node) {
         emit("\tmov ecx,eax\n");
         emit(std::string("\tmov rax,qword ") + memoryOperand(tempDisplacement(leftSlot)) + "\n");
         emit("\tcmp eax,ecx\n");
-        emit(std::string("\tjge ") + node->sconst + "\n");
+        emit(std::string("\tjae ") + node->sconst + "\n");
         releaseTemp();
         return;
     }

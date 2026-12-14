@@ -31,9 +31,9 @@ BOOL DebuggerApp::InitInstance(){
 	if(!created){
 		delete main_frame;main_frame=0;return FALSE;
 	}
-	main_frame->ShowWindow( SW_SHOW );
-	main_frame->UpdateWindow();
-	main_frame->SetForegroundWindow();
+	// The IDE owns the visible diagnostics pane. Keep the debugger host alive
+	// for runtime callbacks without opening its separate debugger window.
+	main_frame->ShowWindow( SW_HIDE );
 
 	return TRUE;
 }

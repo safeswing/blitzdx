@@ -10,7 +10,10 @@
 class MainFrame;
 
 HWND CreateNuklearSurface(HWND parent,MainFrame *frame);
+HWND CreateNuklearConsolePane(HWND parent,MainFrame *frame);
 void ResizeNuklearSurface(HWND surface,int width,int height);
+void ResizeNuklearConsolePane(HWND pane,int y,int width,int height,bool show);
+void SetNuklearCompactChrome(HWND surface,bool compact);
 void DestroyNuklearSurface(HWND surface);
 void PostNuklearCommand(HWND surface,UINT command);
 

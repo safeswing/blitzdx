@@ -555,7 +555,7 @@ static bool testDebugCodeGenerationIsEnabled() {
         codegen.code(new TNode(IR_MOVE, nullCheck, localSlot(-8, TVK_INT32)));
         codegen.label("_x64_debug_null");
         codegen.leave(0, 0);
-        if (output.str().find("jge _x64_debug_bounds") == std::string::npos ||
+        if (output.str().find("jae _x64_debug_bounds") == std::string::npos ||
             output.str().find("jz _x64_debug_null") == std::string::npos) {
             std::cerr << "[FAIL] debug bounds/null-check expressions did not branch to trap labels\n";
             return false;

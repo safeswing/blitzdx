@@ -733,7 +733,7 @@ ExprNode *AfterNode::semant( Environ *e ){
 
 TNode *AfterNode::translate( Codegen *g ){
 	TNode *t=expr->translate( g );
-	if( g->debug ) t=jumpf( t,"__bbNullObjEx" );
+	t=jumpf( t,"__bbNullObjEx" );
 	TNode *value=call( "__bbObjNext",t );
 	value->valueKind=TVK_POINTER;
 	return value;
@@ -752,7 +752,7 @@ ExprNode *BeforeNode::semant( Environ *e ){
 
 TNode *BeforeNode::translate( Codegen *g ){
 	TNode *t=expr->translate( g );
-	if( g->debug ) t=jumpf( t,"__bbNullObjEx" );
+	t=jumpf( t,"__bbNullObjEx" );
 	TNode *value=call( "__bbObjPrev",t );
 	value->valueKind=TVK_POINTER;
 	return value;

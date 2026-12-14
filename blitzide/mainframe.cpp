@@ -27,6 +27,7 @@ BEGIN_MESSAGE_MAP( MainFrame,CFrameWnd )
 	ON_WM_ACTIVATE()
 	ON_MESSAGE( WM_NUKLEAR_CLOSE_RESPONSE,OnNuklearCloseResponse )
 	ON_MESSAGE( WM_NUKLEAR_PUBLISH_RESPONSE,OnNuklearPublishResponse )
+	ON_WM_COPYDATA()
 
 	ON_COMMAND( ID_NEW,fileNew )
 	ON_COMMAND( ID_OPEN,fileOpen )
@@ -195,7 +196,7 @@ static void gxWriteQword(const char *name,ULONGLONG value){
     gxWriteRegistryValue(name,REG_QWORD,&value,sizeof(value));
 }
 
-MainFrame::MainFrame():exit_flag(false),nuklearSurface(0),nuklearMenuPopup(false),compilerBusy(false),nuklearAlertOpen(false),closeConfirmOpen(false),pendingExit(false),pendingCloseAll(false),publishConfirmOpen(false),closeConfirmIndex(-1){
+MainFrame::MainFrame():exit_flag(false),nuklearSurface(0),consolePane(0),nuklearMenuPopup(false),compilerBusy(false),nuklearAlertOpen(false),closeConfirmOpen(false),pendingExit(false),pendingCloseAll(false),publishConfirmOpen(false),closeConfirmIndex(-1){
 }
 
 int MainFrame::nuklearTabCount()const{
@@ -223,7 +224,7 @@ string MainFrame::nuklearFindText(){Editor *editor=getEditor();return editor?edi
 string MainFrame::nuklearReplaceText(){Editor *editor=getEditor();return editor?editor->getReplaceText():string();}
 bool MainFrame::nuklearPerformFind(const string &text,bool matchCase,bool wholeWord,bool pointCursor){Editor *editor=getEditor();if(!editor)return false;bool found=editor->performFind(text,matchCase,wholeWord,pointCursor,true,false);if(found){int a=0,b=0;editor->getTextSelection(a,b);nuklearSetSelection(b,a,b);syncNuklearPane();}return found;}
 bool MainFrame::nuklearPerformReplace(const string &text,const string &replacement,bool matchCase,bool wholeWord,bool pointCursor){Editor *editor=getEditor();if(!editor)return false;bool replaced=editor->performReplaceNext(text,replacement,matchCase,wholeWord,pointCursor,false);if(replaced){int a=0,b=0;editor->getTextSelection(a,b);nuklearSetSelection(b,a,b);syncNuklearPane();}return replaced;}
-void MainFrame::nuklearApplyRenderer(const string &renderer){prefs.renderer=renderer=="directx7"?"directx7":"directx12";prefs.rendererExplicit=true;WINDOWPLACEMENT wp={sizeof(wp)};if(GetWindowPlacement(&wp)){prefs.win_rect=wp.rcNormalPosition;prefs.win_maximized=(wp.showCmd==SW_SHOWMAXIMIZED);}prefs.close();}
+void MainFrame::nuklearApplyRenderer(const string &){prefs.renderer="directx12";prefs.rendererExplicit=true;WINDOWPLACEMENT wp={sizeof(wp)};if(GetWindowPlacement(&wp)){prefs.win_rect=wp.rcNormalPosition;prefs.win_maximized=(wp.showCmd==SW_SHOWMAXIMIZED);}prefs.close();}
 void MainFrame::nuklearApplyCommandLine(const string &commandLine){prefs.cmd_line=commandLine;prefs.close();}
 void MainFrame::setNuklearOperationStatus(const string &status){operationStatus=status;}
 void MainFrame::showNuklearAlert(const string &title,const string &message){alertTitle=title;alertMessage=message;nuklearAlertOpen=true;}
@@ -256,6 +257,50 @@ bool MainFrame::nuklearDeveloperLogin(const string &password,string &errorMessag
 	gxWriteDword("FailedAttempts",failures);errorMessage="Incorrect access code.";return false;
 }
 string MainFrame::nuklearStatus(){if(!operationStatus.empty())return operationStatus;Editor *editor=getEditor();if(!editor)return getHelp()?"BlitzDX Help":"Ready";int row,col;editor->getCursor(&row,&col);char status[96];sprintf(status,"Line %d, Column %d%s",row+1,col+1,editor->getModified()?"  Modified":"");return status;}
+int MainFrame::nuklearConsoleCount()const{return (int)consoleEntries.size();}
+NuklearConsoleEntry MainFrame::nuklearConsoleEntry(int index)const{return index>=0&&index<(int)consoleEntries.size()?consoleEntries[index]:NuklearConsoleEntry();}
+void MainFrame::addNuklearConsoleEntry(bool warning,const string &summary,const string &details,const string &file,int line,int column){NuklearConsoleEntry entry;entry.warning=warning;entry.summary=summary;entry.details=details;entry.file=file;entry.line=line;entry.column=column;consoleEntries.push_back(entry);if(consoleEntries.size()>500)consoleEntries.erase(consoleEntries.begin());if(nuklearSurface)::InvalidateRect(nuklearSurface,0,FALSE);if(consolePane)::InvalidateRect(consolePane,0,FALSE);}
+void MainFrame::clearNuklearConsole(){consoleEntries.clear();if(nuklearSurface)::InvalidateRect(nuklearSurface,0,FALSE);if(consolePane)::InvalidateRect(consolePane,0,FALSE);}
+void MainFrame::refreshNuklearConsole(){if(nuklearSurface)::InvalidateRect(nuklearSurface,0,FALSE);if(consolePane)::InvalidateRect(consolePane,0,FALSE);}
+void MainFrame::openNuklearConsoleLocation(int index){
+	NuklearConsoleEntry entry=nuklearConsoleEntry(index);
+	if(entry.file.empty()||entry.line<1)return;
+
+	Editor *editor=getEditor();
+	const size_t slash=entry.file.find_last_of("\\/");
+	const char *base=entry.file.c_str()+(slash==string::npos?0:slash+1);
+	// Unsaved source is compiled through the IDE's temporary tmp.bb file. Keep
+	// the diagnostic attached to the editor that produced it instead of trying
+	// to open that short-lived file as a second document.
+	bool useCurrentEditor=_stricmp(base,"tmp.bb")==0&&editor!=0;
+	if(!useCurrentEditor){
+		DWORD attributes=GetFileAttributesA(entry.file.c_str());
+		if(attributes==INVALID_FILE_ATTRIBUTES||(attributes&FILE_ATTRIBUTE_DIRECTORY))return;
+		if(!editor||_stricmp(editor->getName().c_str(),entry.file.c_str())!=0){
+			if(!open(entry.file))return;
+			editor=getEditor();
+		}
+	}
+	if(!editor)return;
+
+	string text=nuklearCurrentText();
+	size_t start=0;
+	for(int row=1;row<entry.line&&start<text.size();++row){
+		size_t next=text.find('\n',start);
+		if(next==string::npos){start=text.size();break;}
+		start=next+1;
+	}
+	size_t end=text.find('\n',start);
+	if(end==string::npos)end=text.size();
+	if(end>start&&text[end-1]=='\r')--end;
+	int lineStart=(int)min(start,text.size());
+	int lineEnd=(int)min(end,text.size());
+	int cursor=min(lineEnd,lineStart+max(0,entry.column-1));
+	editor->setTextSelection(cursor,lineStart,lineEnd);
+	int currentTab=nuklearCurrentTab();
+	if(currentTab>=0&&currentTab<nuklearTabCount())nuklearSelectTab(currentTab);
+}
+BOOL MainFrame::OnCopyData(CWnd *,COPYDATASTRUCT *data){struct RuntimeDiagnostic{char message[2048];char file[MAX_PATH];int line,column;};if(!data||data->dwData!=0x42445831||!data->lpData||data->cbData<sizeof(RuntimeDiagnostic))return FALSE;RuntimeDiagnostic *report=(RuntimeDiagnostic*)data->lpData;string detail(report->message);bool warning=detail.find("Warning")!=string::npos||detail.find("warning")!=string::npos;string summary=detail.find("Memory Access Violation")!=string::npos||detail.find("Access Violation")!=string::npos?"Memory access violation":warning?"Runtime warning":"Runtime error";addNuklearConsoleEntry(warning,summary,detail,report->file,report->line,report->column);return TRUE;}
 void MainFrame::nuklearSelectTab(int index){
 	tabber.setCurrent(index);
 	syncNuklearPane();
@@ -263,16 +308,27 @@ void MainFrame::nuklearSelectTab(int index){
 
 void MainFrame::syncNuklearPane(){
 	if(!GetSafeHwnd()) return;
-	CRect r;GetClientRect(&r);int top=82;
+	// Keep the original MFC interface available if the D3D12/Nuklear surface
+	// could not be created. In that case the help/editor views stay hosted by
+	// the tab control and the native menu and toolbar remain usable.
+	if(!nuklearSurface){
+		if(consolePane) ResizeNuklearConsolePane(consolePane,0,0,0,false);
+		tabber.ShowWindow(SW_SHOW);
+		return;
+	}
+	CRect r;GetClientRect(&r);int top=82;int consoleHeight=min(190,max(130,r.Height()/3));int paneBottom=max(top,r.Height()-consoleHeight);HtmlHelp *activeHelp=getHelp();bool compactHelp=activeHelp!=0&&!nuklearMenuPopup;
 	for(map<CWnd*,HtmlHelp*>::iterator it=helps.begin();it!=helps.end();++it) it->second->ShowWindow(SW_HIDE);
-	if(HtmlHelp *help=getHelp()){
+	if(activeHelp){
+		HtmlHelp *help=activeHelp;
 		if(help->GetParent()!=this) help->SetParent(this);
-		help->MoveWindow(0,top,r.Width(),max(0,r.Height()-top-21));
+		help->MoveWindow(0,top,r.Width(),max(0,paneBottom-top));
 		help->ShowWindow(SW_SHOW);
-		if(nuklearMenuPopup&&nuklearSurface) ::SetWindowPos(nuklearSurface,HWND_TOP,0,0,r.Width(),r.Height(),SWP_NOACTIVATE);
-		else help->SetWindowPos(&CWnd::wndTop,0,top,r.Width(),max(0,r.Height()-top-21),SWP_NOACTIVATE);
-	}else if(nuklearSurface){
-		::SetWindowPos(nuklearSurface,HWND_TOP,0,0,r.Width(),r.Height(),SWP_NOACTIVATE);
+		if(nuklearSurface){SetNuklearCompactChrome(nuklearSurface,compactHelp);ResizeNuklearSurface(nuklearSurface,r.Width(),compactHelp?top:r.Height());}
+		if(consolePane){ResizeNuklearConsolePane(consolePane,paneBottom,r.Width(),consoleHeight,compactHelp);}
+		if(compactHelp){help->SetWindowPos(&CWnd::wndTop,0,top,r.Width(),max(0,paneBottom-top),SWP_NOACTIVATE);if(consolePane)::SetWindowPos(consolePane,HWND_TOP,0,paneBottom,r.Width(),consoleHeight,SWP_NOACTIVATE);}
+	}else{
+		if(consolePane)ResizeNuklearConsolePane(consolePane,0,r.Width(),0,false);
+		if(nuklearSurface){SetNuklearCompactChrome(nuklearSurface,false);ResizeNuklearSurface(nuklearSurface,r.Width(),r.Height());}
 	}
 }
 
@@ -358,12 +414,18 @@ int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 	}
 	helpHome();
 
-	SetMenu(0);
-	DrawMenuBar();
-	toolBar.ShowWindow(SW_HIDE);
-	statusBar.ShowWindow(SW_HIDE);
-	tabber.ShowWindow(SW_HIDE);
 	nuklearSurface=CreateNuklearSurface(GetSafeHwnd(),this);
+	if(nuklearSurface){
+		consolePane=CreateNuklearConsolePane(GetSafeHwnd(),this);
+		SetPropW(GetSafeHwnd(),L"BlitzDXNuklearConsole",(HANDLE)1);
+		SetMenu(0);
+		DrawMenuBar();
+		toolBar.ShowWindow(SW_HIDE);
+		statusBar.ShowWindow(SW_HIDE);
+		tabber.ShowWindow(SW_HIDE);
+	}else{
+		OutputDebugStringA("BlitzDX IDE: D3D12 UI initialization failed; retaining the native MFC interface.\n");
+	}
 	syncNuklearPane();
 
 	// Seasonal notices are IDE-only and run after the main window is initialized.
@@ -372,6 +434,8 @@ int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 }
 
 void MainFrame::OnDestroy(){
+	RemovePropW(GetSafeHwnd(),L"BlitzDXNuklearConsole");
+	if(consolePane){::DestroyWindow(consolePane);consolePane=0;}
 	if(nuklearSurface){DestroyNuklearSurface(nuklearSurface);nuklearSurface=0;}
 	trackmem( false );
 	WINDOWPLACEMENT wp={sizeof(wp)};
@@ -407,7 +471,7 @@ void MainFrame::OnClose(){
 }
 
 BOOL MainFrame::OnEraseBkgnd( CDC *dc ){
-	return true;
+	CRect r;GetClientRect(&r);dc->FillSolidRect(&r,RGB(30,34,42));return TRUE;
 }
 
 void MainFrame::OnSize( UINT type,int sw,int sh ){
@@ -506,31 +570,31 @@ void MainFrame::helpTitleChange( HtmlHelp *help,const string &title ){
 }
 
 void MainFrame::insertRecent( const string &file ){
-	//check recent files
-	if( CMenu *list=GetMenu()->GetSubMenu(  0 )->GetSubMenu( 12 ) ){
-		vector<string>::iterator it;
-		vector<string> &f=prefs.recentFiles;
-		for( it=f.begin();it!=f.end();++it ){
-			if( tolower( *it )==tolower( file ) ) break;
+	// The modern UI removes the native menu, but recent files still need to
+	// update in preferences when a diagnostic opens a source file.
+	CMenu *list=0;
+	if(CMenu *mainMenu=GetMenu()){
+		if(CMenu *fileMenu=mainMenu->GetSubMenu(0)) list=fileMenu->GetSubMenu(12);
+	}
+	vector<string> &f=prefs.recentFiles;
+	vector<string>::iterator it;
+	for(it=f.begin();it!=f.end();++it){
+		if(tolower(*it)==tolower(file)) break;
+	}
+	if(it!=f.end()){
+		string recent=*it;
+		f.erase(it);
+		f.insert(f.begin(),recent);
+	}else{
+		if(f.size()>=10){
+			f.pop_back();
+			if(list&&list->GetMenuItemCount()>9) list->RemoveMenu(9,MF_BYPOSITION);
 		}
-		if( it!=f.end() ){
-			//move to top
-			string t=*it;
-			f.erase( it );
-			f.insert( f.begin(),t );
-		}else{
-			//insert
-			if( f.size()==10 ){
-				f.pop_back();
-				list->RemoveMenu( 9,MF_BYPOSITION );
-			}
-			f.insert( f.begin(),file );
-			list->InsertMenu( 0,MF_BYPOSITION|MF_ENABLED,333,file.c_str() );
-		}
-		//renumber menu items
-		for( int k=0;k<f.size();++k ){
-			list->ModifyMenu( k,MF_BYPOSITION|MF_ENABLED,333+k,f[k].c_str() );
-		}
+		f.insert(f.begin(),file);
+		if(list) list->InsertMenu(0,MF_BYPOSITION|MF_ENABLED,333,file.c_str());
+	}
+	if(list){
+		for(int k=0;k<(int)f.size();++k) list->ModifyMenu(k,MF_BYPOSITION|MF_ENABLED,333+k,f[k].c_str());
 	}
 }
 
@@ -867,7 +931,7 @@ public:
 				hadPrevious=true;
 			}
 		}
-		SetEnvironmentVariableA( "BLITZDX_RENDERER",renderer=="directx12" ? "directx12" : "directx7" );
+		SetEnvironmentVariableA( "BLITZDX_RENDERER","directx12" );
 		required=GetEnvironmentVariableA( "BLITZDX_ENABLE_PROFILING",0,0 );
 		if( required ){
 			vector<char> buffer( required );
@@ -895,8 +959,8 @@ private:
 	RendererEnvironmentScope &operator=( const RendererEnvironmentScope & );
 };
 
-void MainFrame::compile( const string &cmd ){
-	if( compilerBusy ) return;
+bool MainFrame::compile( const string &cmd ){
+	if( compilerBusy ) return false;
 	compilerBusy=true;
 	setNuklearOperationStatus("Compiling...");
 
@@ -909,14 +973,14 @@ void MainFrame::compile( const string &cmd ){
 	if( !startProc( cmd,rd,process ) ){
 		putenv( "blitzide" );
 		compilerBusy=false;setNuklearOperationStatus("Compiler launch failed");
-		showNuklearAlert("Compiler error","Unable to launch the compiler process.");
-		return;
+		addNuklearConsoleEntry(false,"Compiler could not start","Unable to launch the Blitz compiler.");
+		return false;
 	}
 
 	// Keep the IDE frame from starting another build while this compiler is
 	// active, but continue pumping messages so the frame and progress dialog
 	// can repaint and Windows does not mark the IDE as Not Responding.
-	string line,err;
+	string line,err,diagnosticFile;int diagnosticLine=0,diagnosticColumn=0;
 	bool stopReading=false;
 	bool processFinished=false;
 	bool quitRequested=false;
@@ -992,13 +1056,7 @@ void MainFrame::compile( const string &cmd ){
 					int col2=atoi(line.substr(0,n));
 					line=line.substr(n+1);
 
-					int pos=((row1-1)<<16)|(col1-1);
-					if( !open( file ) ){
-						stopReading=true;
-						break;
-					}
-					if( Editor *e=getEditor() ) e->setCursor( pos );
-
+					diagnosticFile=file;diagnosticLine=row1;diagnosticColumn=col1;
 					err=line;
 					stopReading=true;
 					break;
@@ -1042,7 +1100,13 @@ void MainFrame::compile( const string &cmd ){
 	putenv( "blitzide" );
 
 	setNuklearOperationStatus(err.empty()?"Ready":"Compile failed");
-	if( !err.empty() )showNuklearAlert("Compiler message",err);
+	if(!err.empty()){
+		bool warning=err.find("warning")!=string::npos||err.find("Warning")!=string::npos;
+		string summary=warning?"Compiler warning":"Compile error";
+		if(err.find("Memory Access Violation")!=string::npos||err.find("Access Violation")!=string::npos)summary="Memory access violation";
+		addNuklearConsoleEntry(warning,summary,err,diagnosticFile,diagnosticLine,diagnosticColumn);
+	}
+	return err.empty();
 }
 
 void MainFrame::build( bool exec,bool publish ){
@@ -1105,9 +1169,10 @@ void MainFrame::build( bool exec,bool publish ){
 		prefs.prg_lastbuild=e->getName();
 	}
 
-	compile( blitzCompilerPath()+" -q "+opts+" \""+src+"\" "+prefs.cmd_line );
+	bool compiled=compile( blitzCompilerPath()+" -q "+opts+" \""+src+"\" "+prefs.cmd_line );
 
 	if( !src_file.size() ) e->setName( "" );
+	if(!compiled)return;
 }
 
 void MainFrame::programExecute(){
