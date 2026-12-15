@@ -316,9 +316,13 @@ copy /Y "$(ProjectDir)ide_toolbar.bmp" "$(OutDir)cfg\ide_toolbar.bmp"</Command>
   <ImportGroup Label="ExtensionTargets">
     <Import Project="..\packages\Microsoft.Direct3D.D3D12.1.620.2\build\native\Microsoft.Direct3D.D3D12.targets" Condition="Exists('..\packages\Microsoft.Direct3D.D3D12.1.620.2\build\native\Microsoft.Direct3D.D3D12.targets')" />
   </ImportGroup>
+  <ItemGroup>
+    <LanguageHelpFile Include="$(ProjectDir)help\language\**\*.*" />
+  </ItemGroup>
   <Target Name="CopyBlitzIDEHelpPages" AfterTargets="Build">
-    <MakeDir Directories="$(OutDir)help" />
+    <MakeDir Directories="$(OutDir)help;$(OutDir)help\language" />
     <Copy SourceFiles="$(ProjectDir)help\index.html;$(ProjectDir)help\credits.html" DestinationFolder="$(OutDir)help" />
+    <Copy SourceFiles="@(LanguageHelpFile)" DestinationFiles="@(LanguageHelpFile->'$(OutDir)help\language\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
   <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
     <PropertyGroup>

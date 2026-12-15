@@ -84,6 +84,7 @@ struct gxDX12DrawConstants{
     FLOAT renderOptions[4];      // alpha-test, alpha-reference, textured, texture blend
     FLOAT textureOptions[4];     // retained for layout continuity; stage data follows
     FLOAT renderFeatures[4];     // Blitz3D FX flags
+    FLOAT pbrMapIntensities[4];  // base, normal, roughness, AO map strengths
     FLOAT textureStageOptions[8][4]; // blend, sampler, packed flags, mapping type
     FLOAT textureMatrices[8][16]; // row-major UV transforms
     FLOAT viewToWorld[16];       // cube-map direction conversion
@@ -93,7 +94,7 @@ struct gxDX12DrawConstants{
     FLOAT shadowParameters[4];   // strength, depth bias, PCF radius, inverse map size
 };
 static_assert(sizeof(gxDX12LightConstants)==24*sizeof(FLOAT), "DX12 light constant layout changed");
-static_assert(sizeof(gxDX12DrawConstants)==500*sizeof(FLOAT), "DX12 draw constant-buffer layout changed");
+static_assert(sizeof(gxDX12DrawConstants)==504*sizeof(FLOAT), "DX12 draw constant-buffer layout changed");
 
 struct gxDX12QueuedDraw{
     const gxMesh *mesh;
@@ -144,6 +145,7 @@ const char gxDX12MeshShader[] =
     " float4 gRenderOptions;\n"
     " float4 gTextureOptions;\n"
     " float4 gRenderFeatures;\n"
+    " float4 gPbrMapIntensities;\n"
     " float4 gTextureStageOptions[8];\n"
     " row_major float4x4 gTextureMatrices[8];\n"
     " row_major float4x4 gViewToWorld;\n"
@@ -182,10 +184,24 @@ const char gxDX12MeshShader[] =
     " if(stage==6) return BLITZ_SAMPLE_CUBE(gCube6,direction,samplerIndex);\n"
     " return BLITZ_SAMPLE_CUBE(gCube7,direction,samplerIndex);\n"
     "}\n"
+    "int findDirect12Map(int mappingType) { [unroll] for(int stage=0;stage<8;++stage) if((int)gTextureStageOptions[stage].w==mappingType) return stage; return -1; }\n"
+    "float2 direct12MapUV(int stage,PSInput input) { float4 options=gTextureStageOptions[stage]; int flags=(int)options.z; float2 uv=((flags&2)!=0)?input.texcoord1:input.texcoord0; return mul(float4(uv,0.0f,1.0f),gTextureMatrices[stage]).xy; }\n"
+    "float4 sampleDirect12Map(int stage,PSInput input) { float4 options=gTextureStageOptions[stage]; return sample2DStage(stage,direct12MapUV(stage,input),(int)options.y); }\n"
+    "float direct12MapChannel(float4 color,int channel) { if(channel==1) return color.g; if(channel==2) return color.b; if(channel==3) return color.a; return color.r; }\n"
+    "float3 applyDirect12NormalMap(PSInput input,float3 normal) {\n"
+    " int stage=findDirect12Map(8); if(stage<0) return normal;\n"
+    " float2 uv=direct12MapUV(stage,input); float2 uvDx=ddx(uv),uvDy=ddy(uv); float determinant=uvDx.x*uvDy.y-uvDx.y*uvDy.x;\n"
+    " if(abs(determinant)<1.0e-8f) return normal; float3 mapNormal=sampleDirect12Map(stage,input).xyz*2.0f-1.0f; mapNormal.xy*=gPbrMapIntensities.y;\n"
+    " float3 dpDx=ddx(input.viewPosition),dpDy=ddy(input.viewPosition);\n"
+    " float3 tangent=normalize((dpDx*uvDy.y-dpDy*uvDx.y)/determinant); tangent=normalize(tangent-normal*dot(normal,tangent));\n"
+    " float3 bitangent=normalize((-dpDx*uvDy.x+dpDy*uvDx.x)/determinant); bitangent=normalize(bitangent-normal*dot(normal,bitangent)-tangent*dot(tangent,bitangent));\n"
+    " return normalize(tangent*mapNormal.x+bitangent*mapNormal.y+normal*mapNormal.z); }\n"
     "float4 applyTextureStage(float4 currentColor,int stage,PSInput input,float3 normal,float3 viewDirection) {\n"
     " float4 options=gTextureStageOptions[stage];\n"
     " int mappingType=(int)options.w;\n"
     " if(mappingType==0) return currentColor;\n"
+    " if(mappingType==7) { float4 texel=sampleDirect12Map(stage,input); currentColor.rgb*=texel.rgb*gPbrMapIntensities.x; currentColor.a*=texel.a; return currentColor; }\n"
+    " if(mappingType>=8 && mappingType<=10) return currentColor;\n"
     " int optionFlags=(int)options.z;\n"
     " int samplerIndex=(int)options.y;\n"
     " float4 texel;\n"
@@ -261,8 +277,35 @@ const char gxDX12MeshShader[] =
     " int stageCount=(int)gRenderOptions.z;\n"
     " [loop] for(int stage=0;stage<stageCount && stage<8;++stage) baseColor=applyTextureStage(baseColor,stage,input,n,viewDirection);\n"
     " if(gRenderOptions.x>0.5f) clip(baseColor.a-gRenderOptions.y-0.000001f);\n"
+    " bool pbrEnabled=(featureFlags&131072)!=0; float roughness=saturate(gMaterialParameters.z); float ao=1.0f;\n"
+    " if(pbrEnabled){ int roughnessStage=findDirect12Map(9); if(roughnessStage>=0){ int channel=((int)gTextureStageOptions[roughnessStage].z>>5)&3; float roughnessSample=direct12MapChannel(sampleDirect12Map(roughnessStage,input),channel); roughness=saturate(roughness*roughnessSample*gPbrMapIntensities.z); }\n"
+    "  int aoStage=findDirect12Map(10); if(aoStage>=0){ int channel=((int)gTextureStageOptions[aoStage].z>>5)&3; float aoSample=saturate(direct12MapChannel(sampleDirect12Map(aoStage,input),channel)); ao=pow(aoSample,max(gPbrMapIntensities.w,1.0f)); }\n"
+    "  n=applyDirect12NormalMap(input,n); }\n"
     " float3 litColor;\n"
     " if((featureFlags&1)!=0) litColor=baseColor.rgb;\n"
+    " else if(pbrEnabled){\n"
+    "  const float PI=3.14159265359f; float metallic=saturate(gMaterialParameters.w);\n"
+    "  float nDotV=max(saturate(dot(n,viewDirection)),0.0001f); float alpha=max(roughness*roughness,0.0025f); float alpha2=alpha*alpha;\n"
+    "  float3 f0=lerp(float3(0.04f,0.04f,0.04f),baseColor.rgb,metallic);\n"
+    "  litColor=baseColor.rgb*(1.0f-metallic)*gAmbient.rgb*ao;\n"
+    "  int lightCount=(int)gAmbient.a;\n"
+    "  [loop] for(int i=0;i<lightCount && i<8;++i){ float3 toLight; float attenuation=1.0f; float lightType=gLights[i].positionType.w;\n"
+    "   if(lightType<0.5f) toLight=normalize(-gLights[i].directionRange.xyz);\n"
+    "   else { float3 delta=gLights[i].positionType.xyz-input.viewPosition; float distanceToLight=length(delta); float range=gLights[i].directionRange.w;\n"
+    "    if(distanceToLight<=0.0001f || (range>0.0f && distanceToLight>range)) continue; toLight=delta/max(distanceToLight,0.0001f);\n"
+    "    float denominator=gLights[i].attenuation.x+gLights[i].attenuation.y*distanceToLight+gLights[i].attenuation.z*distanceToLight*distanceToLight; attenuation=saturate(1.0f/max(denominator,0.0001f));\n"
+    "    if(lightType>1.5f){ float coneCosine=dot(normalize(-delta),normalize(gLights[i].directionRange.xyz)); float innerCosine=gLights[i].spotCones.x; float outerCosine=gLights[i].spotCones.y;\n"
+    "     float cone=saturate((coneCosine-outerCosine)/max(innerCosine-outerCosine,0.0001f)); attenuation*=pow(cone,max(gLights[i].attenuation.w,0.0001f)); } }\n"
+    "   float shadowVisibility=(i==(int)gShadowCascadeSplits.w && lightType<0.5f)?sampleDirectionalShadow(input):1.0f; float nDotL=saturate(dot(n,toLight));\n"
+    "   if(nDotL>0.0f){ float3 halfVector=normalize(toLight+viewDirection); float nDotH=saturate(dot(n,halfVector)); float vDotH=saturate(dot(viewDirection,halfVector));\n"
+    "    float denominator=nDotH*nDotH*(alpha2-1.0f)+1.0f; float distribution=alpha2/max(PI*denominator*denominator,0.000001f);\n"
+    "    float k=(roughness+1.0f)*(roughness+1.0f)*0.125f; float geometryV=nDotV/(nDotV*(1.0f-k)+k); float geometryL=nDotL/(nDotL*(1.0f-k)+k);\n"
+    "    float fresnelWeight=pow(1.0f-vDotH,5.0f); float3 fresnel=f0+(1.0f-f0)*fresnelWeight;\n"
+    "    float3 specular=distribution*geometryV*geometryL*fresnel/max(4.0f*nDotV*nDotL,0.0001f);\n"
+    "    float3 diffuse=(1.0f-fresnel)*(1.0f-metallic)*baseColor.rgb/PI;\n"
+    "    litColor+=(diffuse+specular)*gLights[i].diffuseColor.rgb*nDotL*attenuation*shadowVisibility; }\n"
+    "  } if((featureFlags&32768)!=0) litColor+=baseColor.rgb;\n"
+    " }\n"
     " else {\n"
     "  litColor=baseColor.rgb*gAmbient.rgb;\n"
     "  int lightCount=(int)gAmbient.a;\n"
@@ -305,7 +348,7 @@ const char gxDX12MeshShader[] =
     "  litColor=lerp(gFogColor.rgb,litColor,fogFactor);\n"
     " }\n"
     " PSOutput output; output.color=float4(litColor,baseColor.a);\n"
-    " output.material=(baseColor.a>=0.999f)?float2(saturate(gMaterialParameters.z),saturate(gMaterialParameters.w)):float2(1.0f,0.0f);\n"
+    " output.material=(baseColor.a>=0.999f)?float2(roughness,saturate(gMaterialParameters.w)):float2(1.0f,0.0f);\n"
     " return output;\n"
     "}\n"
     "PSInput VSShadow(VSInput input) { PSInput output; output.position=mul(float4(input.position,1.0f),gWorldViewProjection);\n"
@@ -5155,8 +5198,20 @@ bool gxRendererDX12::drawMeshImmediate(const gxMesh &mesh,int firstVertex,int ve
         if(canvasFlags & gxCanvas::CANVAS_TEX_ALPHA) optionFlags|=1;
         if(source.flags & 0x0001) optionFlags|=2;
         if(source.cubeMode & gxCanvas::CUBESPACE_CAMERA) optionFlags|=4;
+        if(source.direct12Map){
+            optionFlags|=(source.direct12Channel&3)<<5;
+            int mapIndex=source.direct12Map-1;
+            if(mapIndex>=0 && mapIndex<4){
+                FLOAT intensity=source.direct12Intensity;
+                if(intensity<1.0f) intensity=1.0f;
+                if(intensity>4.0f) intensity=4.0f;
+                constants.pbrMapIntensities[mapIndex]=intensity;
+            }
+        }
         options[2]=(FLOAT)optionFlags;
-        if(canvasFlags & gxCanvas::CANVAS_TEX_CUBE){
+        if(source.direct12Map){
+            options[3]=(FLOAT)(6+source.direct12Map);
+        }else if(canvasFlags & gxCanvas::CANVAS_TEX_CUBE){
             const int mode=source.cubeMode & 3;
             options[3]=(FLOAT)(mode==gxCanvas::CUBEMODE_NORMAL ? 3 : (mode==gxCanvas::CUBEMODE_POSITION ? 4 : 2));
         }else if(canvasFlags & gxCanvas::CANVAS_TEX_SPHERE){

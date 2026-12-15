@@ -57,6 +57,9 @@ public:
 	virtual void setRoughness( float t ){ brush.setRoughness(t);w_brush=true; }
 	virtual void setMetallic( float t ){ brush.setMetallic(t);w_brush=true; }
 	virtual void setTexture( int i,const Texture &t,int f ){ brush.setTexture(i,t,f);w_brush=true; }
+	virtual void setDirect12Map( int mapType,const Texture &t,int frame,float intensity,int channel=0 ){
+		brush.setDirect12Map(mapType,t,frame,intensity,channel);w_brush=true;
+	}
 	virtual void setBlend( int n ){ brush.setBlend(n);w_brush=true; }
 	virtual void setFX( int n ){ brush.setFX(n);w_brush=true; }
 

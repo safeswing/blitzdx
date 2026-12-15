@@ -243,6 +243,15 @@ namespace{
 		brush.setTexture(layer,texture,0);
 	}
 
+	static void setMaterialDirect12Map( Brush &brush,const cgltf_data *data,const vector<TextureSource> &sources,
+		const cgltf_texture_view &view,int mapType,int channel=0 ){
+		if( !view.texture ) return;
+		cgltf_size textureIndex=cgltf_texture_index(data,view.texture);
+		if( textureIndex>=data->textures_count || textureIndex>=sources.size() ) return;
+		Texture texture=makeTexture(sources[textureIndex],view);
+		brush.setDirect12Map(mapType,texture,0,1.0f,channel);
+	}
+
 	static vector<Brush> buildMaterials( const cgltf_data *data,const vector<TextureSource> &sources ){
 		vector<Brush> materials(data->materials_count);
 		for( size_t i=0;i<data->materials_count;++i ){
@@ -254,6 +263,7 @@ namespace{
 			brush.setRoughness(material.pbr_metallic_roughness.roughness_factor);
 			brush.setMetallic(material.pbr_metallic_roughness.metallic_factor);
 			brush.setShininess(1.0f-material.pbr_metallic_roughness.roughness_factor);
+			brush.setDirect12PBR(material.has_pbr_metallic_roughness!=0);
 			int fx=0;
 			if( material.double_sided ) fx|=gxScene::FX_DOUBLESIDED;
 			if( material.unlit ) fx|=gxScene::FX_FULLBRIGHT;
@@ -261,11 +271,14 @@ namespace{
 			brush.setFX(fx);
 			if( material.alpha_mode==cgltf_alpha_mode_blend ) brush.setBlend(gxScene::BLEND_ALPHA);
 			if( material.has_pbr_metallic_roughness ){
-				setMaterialTexture(brush,data,sources,material.pbr_metallic_roughness.base_color_texture,0);
-				setMaterialTexture(brush,data,sources,material.pbr_metallic_roughness.metallic_roughness_texture,1);
+				setMaterialDirect12Map(brush,data,sources,material.pbr_metallic_roughness.base_color_texture,1);
+				// glTF packs roughness into G and metallic into B. The current
+				// Direct12Map surface exposes roughness but keeps metallic scalar-only.
+				setMaterialDirect12Map(brush,data,sources,material.pbr_metallic_roughness.metallic_roughness_texture,3,1);
 			}
-			setMaterialTexture(brush,data,sources,material.normal_texture,2);
-			setMaterialTexture(brush,data,sources,material.emissive_texture,3);
+			setMaterialDirect12Map(brush,data,sources,material.normal_texture,2);
+			setMaterialDirect12Map(brush,data,sources,material.occlusion_texture,4);
+			setMaterialTexture(brush,data,sources,material.emissive_texture,4);
 		}
 		return materials;
 	}

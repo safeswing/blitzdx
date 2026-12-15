@@ -559,19 +559,24 @@ void gxScene::setRenderState( const RenderState &rs ){
 		float alphaReference=(rs.fx&FX_VERTEXALPHA) ? 0.0f : (0.5f*rs.alpha);
 		dx12Renderer->setRenderMode(rs.blend,(rs.fx&FX_ALPHATEST)!=0,alphaReference);
 		dx12Renderer->setRenderFeatures(rs.fx | (wireframe ? FX_WIREFRAME : 0) |
-			(flipped ? GX_DX12_RENDER_FEATURE_FLIPPED_TRIS : 0));
+			(flipped ? GX_DX12_RENDER_FEATURE_FLIPPED_TRIS : 0) |
+			(rs.direct12PBR ? GX_DX12_RENDER_FEATURE_PBR : 0));
 		dx12Renderer->setDepthMode(zmode);
 		gxDX12TextureStage activeStages[MAX_TEXTURES];
 		int activeStageCount=0;
 		for( int textureIndex=0;textureIndex<MAX_TEXTURES;++textureIndex ){
 			const RenderState::TexState &textureState=rs.tex_states[textureIndex];
-			// Match the DX7 adapter: a zero blend value disables the texture stage.
-			if( !textureState.canvas || !textureState.blend ) continue;
+			// Direct12Map stages bypass legacy color blending but remain bound for
+			// the DX12 material shader to sample by their semantic.
+			if( !textureState.canvas || (!textureState.blend && !textureState.direct12Map) ) continue;
 			gxDX12TextureStage &destination=activeStages[activeStageCount++];
 			destination.canvas=textureState.canvas;
 			destination.flags=textureState.flags;
 			destination.blend=textureState.blend;
 			destination.cubeMode=textureState.canvas->cubeMode();
+			destination.direct12Map=textureState.direct12Map;
+			destination.direct12Channel=textureState.direct12Channel;
+			destination.direct12Intensity=textureState.direct12Intensity;
 			if( textureState.matrix ){
 				destination.hasMatrix=true;
 				memcpy(destination.matrix,textureState.matrix->elements,sizeof(destination.matrix));
@@ -702,11 +707,13 @@ void gxScene::setRenderState( const RenderState &rs ){
 		}
 		++hw;++n_texs;
 	}
-	if( n_texs<tex_stages && hw->canvas ){
-		hw->canvas=0;
-		setTSS( n_texs,D3DTSS_COLOROP,D3DTOP_DISABLE );
-		setTSS( n_texs,D3DTSS_ALPHAOP,D3DTOP_DISABLE );
-		dir3dDev->SetTexture( n_texs,0 );
+	for( int n=n_texs;n<tex_stages;++n ){
+		if( texstate[n].canvas ){
+			texstate[n].canvas=0;
+			setTSS( n,D3DTSS_COLOROP,D3DTOP_DISABLE );
+			setTSS( n,D3DTSS_ALPHAOP,D3DTOP_DISABLE );
+			dir3dDev->SetTexture( n,0 );
+		}
 	}
 }
 

@@ -1600,6 +1600,46 @@ void  bbEntityTexture( Model *m,Texture *t,int frame,int index ){
 	m->setTexture( index,*t,frame );
 }
 
+int getDirect12MapType( BBStr *mapName ){
+	string name=mapName ? tolower(mapName->c_str()) : string();
+	delete mapName;
+	int mapType=0;
+	if( name=="base" || name=="basecolor" || name=="basecolour" ) mapType=1;
+	else if( name=="normal" ) mapType=2;
+	else if( name=="roughness" || name=="rough" ) mapType=3;
+	else if( name=="ao" || name=="occlusion" || name=="ambientocclusion" ) mapType=4;
+	else RTEX( "Direct12Map expects Base, Normal, Roughness, or AO" );
+	return mapType;
+}
+
+void bbDirect12Map( Model *m,BBStr *mapName,Texture *texture,float intensity,int frame,int channel ){
+	debugModel(m);
+	if( texture ) debugTexture(texture);
+	int mapType=getDirect12MapType(mapName);
+	m->setDirect12Map( mapType,texture ? *texture : Texture(),frame,intensity,channel );
+}
+
+void bbDirect12BrushMapPath( Brush *brush,BBStr *mapName,BBStr *file,float intensity,int flags,int frame,int channel ){
+	debugBrush(brush);
+	int mapType=getDirect12MapType(mapName);
+	string path;
+	if( file ) path=file->c_str();
+	delete file;
+	Texture texture(path,flags);
+	if( !texture.getCanvas(frame) ) RTEX( "Direct12Map could not load its texture path" );
+	brush->setDirect12Map( mapType,texture,frame,intensity,channel );
+}
+
+void bbBrushRoughness( Brush *brush,float roughness ){
+	debugBrush(brush);
+	brush->setRoughness(roughness);
+}
+
+void bbBrushMetallic( Brush *brush,float metallic ){
+	debugBrush(brush);
+	brush->setMetallic(metallic);
+}
+
 void  bbEntityBlend( Model *m,int blend ){
 	debugModel(m);
 	m->setBlend( blend );
@@ -2098,6 +2138,8 @@ void blitz3d_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "BrushColor%brush#red#green#blue",bbBrushColor );
 	rtSym( "BrushAlpha%brush#alpha",bbBrushAlpha );
 	rtSym( "BrushShininess%brush#shininess",bbBrushShininess );
+	rtSym( "BrushRoughness%brush#roughness",bbBrushRoughness );
+	rtSym( "BrushMetallic%brush#metallic",bbBrushMetallic );
 	rtSym( "BrushTexture%brush%texture%frame=0%index=0",bbBrushTexture );
 	rtSym( "%GetBrushTexture%brush%index=0",bbGetBrushTexture );
 	rtSym( "BrushBlend%brush%blend",bbBrushBlend );
@@ -2318,6 +2360,8 @@ void blitz3d_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "EntityRoughness%entity#roughness",bbEntityRoughness );
 	rtSym( "EntityMetallic%entity#metallic",bbEntityMetallic );
 	rtSym( "EntityTexture%entity%texture%frame=0%index=0",bbEntityTexture );
+	rtSym( "Direct12Map@entity$mapType%texture#intensity=1.0%frame=0%channel=0",bbDirect12Map );
+	rtSym( "Direct12Map%brush$mapType$path#intensity=1.0%texture_flags=1%frame=0%channel=0",bbDirect12BrushMapPath );
 	rtSym( "EntityBlend%entity%blend",bbEntityBlend );
 	rtSym( "EntityFX%entity%fx",bbEntityFX );
 	rtSym( "EntityAutoFade%entity#near#far",bbEntityAutoFade );

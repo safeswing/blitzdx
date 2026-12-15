@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Language Reference - Direct12Map PBR Materials</title>
+<link rel="stylesheet" href="lang_ref.css" type="text/css">
+<style type="text/css">
+.codebox { position: relative; padding: 8px 10px; }
+.codebox pre.code { margin: 0; font-family: "Courier New", Courier, monospace; font-size: 12px; white-space: pre-wrap; }
+</style>
+</head>
+<body><br>
+
+&nbsp;<span class="Command">&nbsp;Direct12Map&nbsp;</span><br>
+
+<blockquote>
+  <p>
+    <b>Direct12Map</b> assigns a texture to a DirectX 12 PBR material
+    map. It supports Base Color, Normal, Roughness and Ambient Occlusion
+    (AO) maps. Each map has an intensity setting from 1.0 to 4.0.
+    <br><br>
+    A map can be assigned directly to an entity, or configured on an
+    independent Blitz3D Brush and then applied to one or more entities
+    with <b>PaintEntity</b>.
+  </p>
+
+  <p class="header">Requirements</p>
+  <blockquote>
+    <p>
+      Direct12Map materials are rendered by the native DirectX 12
+      renderer. The PBR shader is enabled automatically when a valid
+      Direct12Map texture is assigned. Legacy DirectX 7 rendering does
+      not sample these Direct12Map slots.
+    </p>
+  </blockquote>
+
+  <p class="header">Syntax</p>
+  <blockquote>
+    <p><b>Assign a loaded texture to an entity:</b></p>
+    <div class="codebox"><pre class="code">Direct12Map entity, mapType$, texture%, intensity# [, frame%, channel%]</pre></div>
+
+    <p><b>Load a path into an independent Brush material:</b></p>
+    <div class="codebox"><pre class="code">Direct12Map brush, mapType$, path$, intensity# [, textureFlags%, frame%, channel%]</pre></div>
+
+    <p>
+      Optional values default to intensity 1.0, frame 0, channel 0
+      and texture flags 1. The path is resolved like a LoadTexture path.
+      Intensity is clamped to 1.0 through 4.0.
+    </p>
+  </blockquote>
+
+  <p class="header">Map Types</p>
+  <blockquote>
+    <p><b>Base</b>, also named BaseColor or BaseColour</p>
+    <p>
+      Multiplies the material color by the sampled RGB texture color
+      and the map intensity. Use a white material color when the image
+      should provide the full base color.
+    </p>
+
+    <p><b>Normal</b></p>
+    <p>
+      Reads a tangent-space normal map. Intensity scales the map's
+      normal direction away from the flat surface normal. The renderer
+      builds a tangent basis from the mesh position and UV derivatives.
+    </p>
+
+    <p><b>Roughness</b>, also named Rough</p>
+    <p>
+      Multiplies the material roughness by the selected texture channel
+      and map intensity, then clamps the result to 0.0 through 1.0.
+      The default channel is red (channel 0); choose green (channel 1)
+      for packed glTF metallic-roughness textures.
+    </p>
+
+    <p><b>AO</b>, also named Occlusion or AmbientOcclusion</p>
+    <p>
+      Applies ambient occlusion to the ambient diffuse lighting. The
+      default channel is red. Higher intensity makes dark AO values
+      more pronounced.
+    </p>
+  </blockquote>
+
+  <p class="header">Texture Channels</p>
+  <blockquote>
+    <p>
+      The optional channel argument selects a color channel for
+      Roughness and AO maps:
+    </p>
+    <div class="codebox"><pre class="code">0 = Red
+1 = Green
+2 = Blue
+3 = Alpha</pre></div>
+    <p>
+      Base and Normal maps use their RGB values. The selected channel
+      does not affect those map types.
+    </p>
+  </blockquote>
+
+  <p class="header">Independent Material Example</p>
+  <blockquote>
+    <p>
+      Create a Brush, set its scalar PBR values, add texture maps by
+      path, then paint it onto any model or cube. The same configured
+      Brush can be used on multiple entities.
+    </p>
+    <div class="codebox"><pre class="code">Local wood = CreateBrush()
+BrushColor wood, 255, 255, 255
+BrushRoughness wood, 0.65
+BrushMetallic wood, 0.0
+
+Direct12Map wood, "Base",      "Media/Wood_BaseColor.png", 1.0
+Direct12Map wood, "Normal",    "Media/Wood_Normal.png",    1.0
+Direct12Map wood, "Roughness", "Media/Wood_Roughness.png", 1.0
+Direct12Map wood, "AO",        "Media/Wood_AO.png",        1.0
+
+Local cube = CreateCube()
+PaintEntity cube, wood
+
+Local otherCube = CreateCube()
+PositionEntity otherCube, 2, 0, 0
+PaintEntity otherCube, wood</pre></div>
+    <p>
+      BrushRoughness and BrushMetallic set scalar values from 0.0 to
+      1.0. Their entity equivalents are EntityRoughness and EntityMetallic.
+      The maps are configured before PaintEntity copies the Brush settings
+      onto each entity.
+    </p>
+  </blockquote>
+
+  <p class="header">Entity Texture Example</p>
+  <blockquote>
+    <p>
+      For an entity-specific material, load texture objects first and
+      pass those texture handles to Direct12Map:
+    </p>
+    <div class="codebox"><pre class="code">Local cube = CreateCube()
+Local baseMap = LoadTexture("Media/Stone_BaseColor.png")
+Local normalMap = LoadTexture("Media/Stone_Normal.png")
+Local roughMap = LoadTexture("Media/Stone_Roughness.png")
+
+Direct12Map cube, "Base", baseMap, 1.0
+Direct12Map cube, "Normal", normalMap, 1.25
+Direct12Map cube, "Roughness", roughMap, 1.0</pre></div>
+    <p>
+      When using a packed roughness image, select its channel explicitly.
+      For example, glTF stores roughness in the green channel:
+    </p>
+    <div class="codebox"><pre class="code">Direct12Map cube, "Roughness", packedMap, 1.0, 0, 1</pre></div>
+  </blockquote>
+
+  <p class="header">glTF and GLB Materials</p>
+  <blockquote>
+    <p>
+      Imported glTF and GLB PBR materials use their Base Color, Normal,
+      Roughness and Occlusion textures when present. The packed glTF
+      metallic-roughness image supplies roughness from its green channel.
+      Metallic currently comes from the material's scalar metallic factor;
+      metallic texture maps are not exposed by Direct12Map yet.
+    </p>
+  </blockquote>
+
+  <p class="header">Notes</p>
+  <blockquote>
+    <p>
+      Assigning another map of the same type replaces the previous map
+      of that type. Map textures use the entity's mesh UV coordinates;
+      meshes can provide a second UV set when the texture is marked to
+      use it. A missing or invalid path raises a runtime error.
+    </p>
+  </blockquote>
+</blockquote>
+
+</body>
+</html>
