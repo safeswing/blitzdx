@@ -114,6 +114,8 @@ public:
 	afx_msg void OnActivate( UINT state,CWnd *other,BOOL min );
 	afx_msg LRESULT OnNuklearCloseResponse(WPARAM response,LPARAM);
 	afx_msg LRESULT OnNuklearPublishResponse(WPARAM response,LPARAM);
+	afx_msg LRESULT OnNuklearLayoutSync(WPARAM,LPARAM);
+	afx_msg LRESULT OnNuklearTabSelect(WPARAM index,LPARAM);
 	afx_msg BOOL OnCopyData(CWnd *sender,COPYDATASTRUCT *data);
 
 private:

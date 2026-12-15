@@ -337,6 +337,13 @@ static bool resizeSurface(SurfaceState *s,int width,int height){
 	if(!s||!s->swapChain||width<=0||height<=0) return false;
 	if(width==s->width&&height==s->height) return true;
 	if(!waitForGPU(s)) return false;
+	// The closed command list retains references to the last swap-chain buffers.
+	// Reset it after the GPU fence completes so ResizeBuffers can release them.
+	UINT index=s->swapChain->GetCurrentBackBufferIndex();
+	if(index>=FrameCount||FAILED(s->allocators[index]->Reset())||FAILED(s->commandList->Reset(s->allocators[index].Get(),0))||FAILED(s->commandList->Close())){
+		OutputDebugStringA("BlitzDX IDE: Could not reset the Nuklear command list before resizing.\n");
+		return false;
+	}
 	for(UINT i=0;i<FrameCount;++i) s->targets[i].Reset();
 	HRESULT result=s->swapChain->ResizeBuffers(FrameCount,width,height,DXGI_FORMAT_R8G8B8A8_UNORM,0);
 	if(FAILED(result)){
@@ -451,7 +458,8 @@ static void draw(SurfaceState *s){
 		int tabs=s->frame->nuklearTabCount();
 		if(tabs){
 			nk_layout_row_dynamic(ctx,27,tabs);
-			for(int i=0;i<tabs;++i){struct nk_rect tabRect=nk_widget_bounds(ctx);string label=s->frame->nuklearTabText(i);if(nk_button_label(ctx,label.c_str())){s->frame->nuklearSelectTab(i);loadEditor(s);}if(i==s->frame->nuklearCurrentTab()){float pulse=.5f+.5f*(float)sin(GetTickCount64()/240.0);struct nk_rect marker=nk_rect(tabRect.x+3,tabRect.y+tabRect.h-3,max(0.0f,tabRect.w-6),2);nk_fill_rect(nk_window_get_canvas(ctx),marker,1,nk_rgb((int)(86+42*pulse),(int)(127+45*pulse),(int)(168+40*pulse)));}}
+			// Selecting a tab changes native MFC windows; defer it until drawing ends.
+			for(int i=0;i<tabs;++i){struct nk_rect tabRect=nk_widget_bounds(ctx);string label=s->frame->nuklearTabText(i);if(nk_button_label(ctx,label.c_str()))PostMessage(s->frame->GetSafeHwnd(),WM_NUKLEAR_TAB_SELECT,(WPARAM)i,0);if(i==s->frame->nuklearCurrentTab()){float pulse=.5f+.5f*(float)sin(GetTickCount64()/240.0);struct nk_rect marker=nk_rect(tabRect.x+3,tabRect.y+tabRect.h-3,max(0.0f,tabRect.w-6),2);nk_fill_rect(nk_window_get_canvas(ctx),marker,1,nk_rgb((int)(86+42*pulse),(int)(127+45*pulse),(int)(168+40*pulse)));}}
 			if(s->frame->nuklearCurrentIsEditor()){
 			float editorHeight=contentHeight;
 			int lineCount=1;for(int i=0;i<s->textLength;++i) if(s->text[i]=='\n') ++lineCount;
@@ -523,13 +531,13 @@ static void draw(SurfaceState *s){
 }
 
 static void render(SurfaceState *s){
-	UINT index=s->swapChain->GetCurrentBackBufferIndex();waitFrame(s,index);
-	s->allocators[index]->Reset();s->commandList->Reset(s->allocators[index].Get(),0);
+	UINT index=s->swapChain->GetCurrentBackBufferIndex();if(index>=FrameCount||!s->targets[index])return;waitFrame(s,index);
+	if(FAILED(s->allocators[index]->Reset())||FAILED(s->commandList->Reset(s->allocators[index].Get(),0)))return;
 	D3D12_RESOURCE_BARRIER barrier={};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;barrier.Transition.pResource=s->targets[index].Get();barrier.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_PRESENT;barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_RENDER_TARGET;s->commandList->ResourceBarrier(1,&barrier);
 	D3D12_CPU_DESCRIPTOR_HANDLE rtv=s->rtvHeap->GetCPUDescriptorHandleForHeapStart();rtv.ptr+=index*s->rtvStride;s->commandList->OMSetRenderTargets(1,&rtv,FALSE,0);
 	const float clear[]={0.075f,0.085f,0.105f,1};s->commandList->ClearRenderTargetView(rtv,clear,0,0);
 	nk_d3d12_render(s->commandList.Get(),NK_ANTI_ALIASING_ON);
-	barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_PRESENT;s->commandList->ResourceBarrier(1,&barrier);s->commandList->Close();ID3D12CommandList *lists[]={s->commandList.Get()};s->queue->ExecuteCommandLists(1,lists);s->swapChain->Present(1,0);
+	barrier.Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;barrier.Transition.StateAfter=D3D12_RESOURCE_STATE_PRESENT;s->commandList->ResourceBarrier(1,&barrier);if(FAILED(s->commandList->Close()))return;ID3D12CommandList *lists[]={s->commandList.Get()};s->queue->ExecuteCommandLists(1,lists);s->swapChain->Present(1,0);
 	UINT64 fenceValue=s->nextFenceValue+1;
 	if(SUCCEEDED(s->queue->Signal(s->fence.Get(),fenceValue))){s->nextFenceValue=fenceValue;s->fenceValues[index]=fenceValue;}
 	else OutputDebugStringA("BlitzDX IDE: Could not signal the Nuklear frame fence.\n");
@@ -620,7 +628,7 @@ HWND CreateNuklearConsolePane(HWND parent,MainFrame *frame){
 	HWND hwnd=CreateWindowExW(0,ConsolePaneClass,L"",WS_CHILD|WS_CLIPSIBLINGS,0,0,0,0,parent,0,GetModuleHandle(0),frame);return hwnd;
 }
 
-void ResizeNuklearSurface(HWND surface,int width,int height){if(surface) SetWindowPos(surface,HWND_TOP,0,0,width,height,SWP_NOACTIVATE);}
+void ResizeNuklearSurface(HWND surface,int width,int height){if(!surface)return;RECT current={};GetClientRect(surface,&current);UINT flags=SWP_NOACTIVATE;if(current.right==width&&current.bottom==height)flags|=SWP_NOMOVE|SWP_NOSIZE;SetWindowPos(surface,HWND_TOP,0,0,width,height,flags);}
 void ResizeNuklearConsolePane(HWND pane,int y,int width,int height,bool show){if(!pane)return;UINT flags=SWP_NOACTIVATE|(show?SWP_SHOWWINDOW:SWP_HIDEWINDOW);SetWindowPos(pane,HWND_TOP,0,y,width,height,flags);if(show)InvalidateRect(pane,0,FALSE);}
 void SetNuklearCompactChrome(HWND surface,bool compact){if(!surface)return;SurfaceState *s=(SurfaceState*)GetWindowLongPtr(surface,GWLP_USERDATA);if(s){s->compactChrome=compact;InvalidateRect(surface,0,FALSE);}}
 void DestroyNuklearSurface(HWND surface){if(surface&&IsWindow(surface)) DestroyWindow(surface);}

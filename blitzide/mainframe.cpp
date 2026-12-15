@@ -27,6 +27,8 @@ BEGIN_MESSAGE_MAP( MainFrame,CFrameWnd )
 	ON_WM_ACTIVATE()
 	ON_MESSAGE( WM_NUKLEAR_CLOSE_RESPONSE,OnNuklearCloseResponse )
 	ON_MESSAGE( WM_NUKLEAR_PUBLISH_RESPONSE,OnNuklearPublishResponse )
+	ON_MESSAGE( WM_NUKLEAR_LAYOUT_SYNC,OnNuklearLayoutSync )
+	ON_MESSAGE( WM_NUKLEAR_TAB_SELECT,OnNuklearTabSelect )
 	ON_WM_COPYDATA()
 
 	ON_COMMAND( ID_NEW,fileNew )
@@ -317,13 +319,24 @@ void MainFrame::syncNuklearPane(){
 		return;
 	}
 	CRect r;GetClientRect(&r);int top=82;int consoleHeight=min(190,max(130,r.Height()/3));int paneBottom=max(top,r.Height()-consoleHeight);HtmlHelp *activeHelp=getHelp();bool compactHelp=activeHelp!=0&&!nuklearMenuPopup;
-	for(map<CWnd*,HtmlHelp*>::iterator it=helps.begin();it!=helps.end();++it) it->second->ShowWindow(SW_HIDE);
+	for(map<CWnd*,HtmlHelp*>::iterator it=helps.begin();it!=helps.end();++it) if(it->second!=activeHelp) it->second->ShowWindow(SW_HIDE);
+	if(activeHelp&&nuklearMenuPopup){
+		// Keep the embedded browser untouched while a menu/dialog is open.
+		// The full-size Nuklear surface covers it until the popup closes.
+		if(nuklearSurface){SetNuklearCompactChrome(nuklearSurface,false);ResizeNuklearSurface(nuklearSurface,r.Width(),r.Height());}
+		if(consolePane)ResizeNuklearConsolePane(consolePane,paneBottom,r.Width(),consoleHeight,false);
+		return;
+	}
 	if(activeHelp){
 		HtmlHelp *help=activeHelp;
 		if(help->GetParent()!=this) help->SetParent(this);
-		help->MoveWindow(0,top,r.Width(),max(0,paneBottom-top));
-		help->ShowWindow(SW_SHOW);
-		if(nuklearSurface){SetNuklearCompactChrome(nuklearSurface,compactHelp);ResizeNuklearSurface(nuklearSurface,r.Width(),compactHelp?top:r.Height());}
+		CRect helpRect,targetRect(0,top,r.Width(),max(top,paneBottom));
+		help->GetWindowRect(&helpRect);ScreenToClient(&helpRect);
+		if(helpRect.left!=targetRect.left||helpRect.top!=targetRect.top||helpRect.right!=targetRect.right||helpRect.bottom!=targetRect.bottom) help->MoveWindow(&targetRect);
+		if(!help->IsWindowVisible()) help->ShowWindow(SW_SHOW);
+		// Keep the D3D12 swap chain at the frame's full size. Shrinking it for
+		// Help and expanding it for menus can leave the viewport out of sync.
+		if(nuklearSurface){SetNuklearCompactChrome(nuklearSurface,compactHelp);ResizeNuklearSurface(nuklearSurface,r.Width(),r.Height());}
 		if(consolePane){ResizeNuklearConsolePane(consolePane,paneBottom,r.Width(),consoleHeight,compactHelp);}
 		if(compactHelp){help->SetWindowPos(&CWnd::wndTop,0,top,r.Width(),max(0,paneBottom-top),SWP_NOACTIVATE);if(consolePane)::SetWindowPos(consolePane,HWND_TOP,0,paneBottom,r.Width(),consoleHeight,SWP_NOACTIVATE);}
 	}else{
@@ -335,8 +348,24 @@ void MainFrame::syncNuklearPane(){
 void MainFrame::setNuklearMenuPopup(bool open){
 	if(nuklearMenuPopup==open) return;
 	nuklearMenuPopup=open;
-	syncNuklearPane();
+	// Menu state is updated from inside the D3D12 surface's render callback.
+	// Resize/reparent native child windows after that callback has returned.
+	PostMessage(WM_NUKLEAR_LAYOUT_SYNC);
 }
+
+LRESULT MainFrame::OnNuklearLayoutSync(WPARAM,LPARAM){
+	if(nuklearMenuPopup){
+		if(nuklearSurface){
+			SetNuklearCompactChrome(nuklearSurface,false);
+			::SetWindowPos(nuklearSurface,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+		}
+		if(consolePane)::SetWindowPos(consolePane,HWND_BOTTOM,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_HIDEWINDOW);
+		return 0;
+	}
+	syncNuklearPane();
+	return 0;
+}
+LRESULT MainFrame::OnNuklearTabSelect(WPARAM index,LPARAM){nuklearSelectTab((int)index);return 0;}
 
 int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 	CFrameWnd::OnCreate( lpCreateStruct );
