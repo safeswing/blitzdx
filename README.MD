@@ -11,7 +11,7 @@ such as DX12, Visual Editors, Rewriting GUI (MFC), x86 to x64, and most importan
 5. UI: **Nuklear** Current
 6. UI Visual: Planned to add inspector, project, viewport, hierarchy
 7. Team: Safeswing only. Unityzz testing private builds, helping some few coding and ideas.
-
+8. Goal: Currently we are converting Vanilla SCP:CB to match our fork engine, v26.2. 
 
 
 
