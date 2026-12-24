@@ -13,7 +13,11 @@ static struct i_type : public Type{
 		return true; 
 	}
 	bool canCastTo( Type *t ){
-		return t==Type::int_type || t==Type::float_type || t==Type::string_type;
+		return t==Type::int_type || t==Type::float_type || t==Type::string_type
+#ifdef BLITZ_TARGET_X64
+			|| t==Type::native_pointer_type
+#endif
+			;
 	}
 	string name() { return "Int"; }
 }i;
@@ -40,7 +44,13 @@ static struct s_type : public Type{
 
 static struct native_pointer_type_impl : public Type{
 	string name() { return "Native pointer"; }
-	bool canCastTo( Type *t ) { return t==this; }
+	bool canCastTo( Type *t ) {
+		return t==this
+#ifdef BLITZ_TARGET_X64
+			|| t==Type::int_type
+#endif
+			;
+	}
 }nativePointer;
 
 static struct inferred_type_impl : public Type{

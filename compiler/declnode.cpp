@@ -84,6 +84,15 @@ void VarDeclNode::proto( DeclSeq *d,Environ *e ){
 		if( kind&DECL_PARAM ){
 			defType=ty->constType();ty=defType->valueType;
 		}
+		if( kind&DECL_FIELD ){
+			ConstNode *c=expr->constNode();
+			if( !c ) ex( "Field initializer must be constant" );
+			if( ty==Type::int_type ) defType=d_new ConstType( c->intValue() );
+			else if( ty==Type::float_type ) defType=d_new ConstType( c->floatValue() );
+			else if( ty==Type::null_type ) defType=d_new ConstType();
+			else defType=d_new ConstType( c->stringValue() );
+			e->types.push_back( defType );
+		}
 	}else if( constant || (inferType && !inferField) ) ex( "This declaration requires an initializer" );
 	else if( inferField ) ty=Type::inferred_type;
 
@@ -119,7 +128,7 @@ void VarDeclNode::translate( Codegen *g ){
 		g->i_data( 0,"_v"+ident );
 #endif
 	}
-	if( expr ) g->code( sem_var->store( g,expr->translate( g ) ) );
+	if( expr && !(kind&DECL_FIELD) ) g->code( sem_var->store( g,expr->translate( g ) ) );
 }
 
 //////////////////////////

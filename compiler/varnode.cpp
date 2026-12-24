@@ -157,6 +157,9 @@ TNode *FieldVarNode::translate( Codegen *g ){
 	t=jumpf( t,"__bbNullObjEx" );
 	t=mem( t );	t->valueKind=TVK_POINTER;
 	t=jumpf( t,"__bbNullObjEx" );
+	// Blitz objects store their user fields in the block referenced by
+	// BBObj::fields; the object header itself is not the field block.
+	t=mem( t );	t->valueKind=TVK_POINTER;
 	return add( t,iconst( sem_field->offset ) );
 }
 

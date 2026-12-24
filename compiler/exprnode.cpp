@@ -45,6 +45,14 @@ ExprNode *CastNode::semant( Environ *e ){
 //////////////////////////////////
 TNode *CastNode::translate( Codegen *g ){
 	TNode *t=expr->translate( g );
+#ifdef BLITZ_TARGET_X64
+	if( sem_type==Type::native_pointer_type || expr->sem_type==Type::native_pointer_type ){
+		// Blitz % values commonly store opaque entity and resource handles. On
+		// x64, keep their full pointer width when crossing between % and @ APIs.
+		t->valueKind=TVK_POINTER;
+		return t;
+	}
+#endif
 	if( expr->sem_type==Type::float_type && sem_type==Type::int_type ){
 		//float->int
 		return d_new TNode( IR_CAST,t,0 );
@@ -684,18 +692,25 @@ ExprNode *NewNode::semant( Environ *e ){
 	if( sem_type->structType()==0 ) ex( "type is not a custom type" );
 	if(args) args->semant(e);
 	Decl *constructor=e->findFunc(ident+"_New");
-	if((args && args->size()) || constructor){
-		if(!constructor) ex("Constructor '"+ident+"_New' not found");
+	StructType *structType=sem_type->structType();
+	bool hasFieldDefaults=false;
+	for( int k=0;k<structType->fields->size();++k ){
+		if( structType->fields->decls[k]->defType ) hasFieldDefaults=true;
+	}
+	if((args && args->size()) && !constructor) ex("Constructor '"+ident+"_New' not found");
+	if(constructor || hasFieldDefaults){
 		static unsigned int nextTemporary=0;
 		ostringstream tempName;tempName<<"__construct_"<<nextTemporary++;
 		tempDecl=e->decls->insertDecl(tempName.str(),sem_type,DECL_LOCAL);
-		a_ptr<ExprSeqNode> callArgs(d_new ExprSeqNode());
-		DeclVarNode *selfVar=d_new DeclVarNode(tempDecl);
-		callArgs->push_back(d_new VarExprNode(selfVar));
-		for(int i=0;i<args->size();++i){ callArgs->push_back(args->exprs[i]);args->exprs[i]=0; }
-		delete args;args=0;
-		constructorCall=d_new CallNode(ident+"_New","",callArgs.release());
-		constructorCall=static_cast<CallNode*>(constructorCall->semant(e));
+		if(constructor){
+			a_ptr<ExprSeqNode> callArgs(d_new ExprSeqNode());
+			DeclVarNode *selfVar=d_new DeclVarNode(tempDecl);
+			callArgs->push_back(d_new VarExprNode(selfVar));
+			if(args) for(int i=0;i<args->size();++i){ callArgs->push_back(args->exprs[i]);args->exprs[i]=0; }
+			delete args;args=0;
+			constructorCall=d_new CallNode(ident+"_New","",callArgs.release());
+			constructorCall=static_cast<CallNode*>(constructorCall->semant(e));
+		}
 	}
 	return this;
 }
@@ -715,14 +730,31 @@ TNode *NewNode::translate( Codegen *g ){
 	}
 	TNode *value=call( "__bbObjNew",global( "_t"+ident ) );
 	value->valueKind=TVK_POINTER;
-	if(constructorCall){
-		DeclVarNode temp(tempDecl);
-		TNode *allocate=temp.store(g,value);
-		TNode *initialize=constructorCall->translate(g);
-		TNode *result=temp.load(g);
-		return d_new TNode(IR_SEQ,allocate,d_new TNode(IR_SEQ,initialize,result));
+	if(!tempDecl) return value;
+
+	DeclVarNode temp(tempDecl);
+	TNode *result=temp.store(g,value);
+	TNode *initializers=0;
+	StructType *structType=sem_type->structType();
+	for( int k=0;k<structType->fields->size();++k ){
+		Decl *field=structType->fields->decls[k];
+		if( !field->defType ) continue;
+		TNode *fields=mem(temp.load(g));
+		fields->valueKind=TVK_POINTER;
+		TNode *dest=mem(add(fields,iconst(field->offset)));
+		if( field->type==Type::float_type ) dest->valueKind=TVK_FLOAT32;
+		else if( field->type==Type::string_type || field->type==Type::null_type ||
+			field->type==Type::native_pointer_type || field->type->structType() ||
+			field->type->vectorType() || field->type->listType() ) dest->valueKind=TVK_POINTER;
+		else dest->valueKind=TVK_INT32;
+		ConstNode *fieldValue=constValue(field->defType);
+		TNode *initialize=move(fieldValue->translate(g),dest);
+		delete fieldValue;
+		initializers=initializers ? seq(initializers,initialize) : initialize;
 	}
-	return value;
+	if(initializers) result=seq(result,initializers);
+	if(constructorCall) result=seq(result,constructorCall->translate(g));
+	return seq(result,temp.load(g));
 }
 
 static string listElementDescriptor( Type *element ){

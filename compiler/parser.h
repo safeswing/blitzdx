@@ -24,7 +24,7 @@ private:
 	Toker *toker,*main_toker;
 	map<string,DimNode*> arrayDecls;
 	string namespacePrefix;
-	set<string> namespaceNames,enumNames;
+	set<string> namespaceNames,enumNames,forwardStructNames;
 
 	DeclSeqNode *consts;
 	DeclSeqNode *structs;
@@ -41,7 +41,8 @@ private:
 	string qualifyName( const string &ident ) const;
 	void parseChar( int c );
 	string parseTypeTag();
-	string parseExprTypeTag();
+	string parseExprTypeTag(const string &ident = "");
+	bool isStructTypeName(const string &ident) const;
 	void parseEnumDecl();
 	ExprNode *parseInterpolatedString( const string &token );
 

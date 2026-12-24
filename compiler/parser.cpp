@@ -12,12 +12,50 @@ enum{
 
 static bool isTerm( int c ){ return c==':' || c=='\n'; }
 
+static bool isSourceWordChar( char c ){
+	return (c>='a' && c<='z') || (c>='A' && c<='Z') || (c>='0' && c<='9') || c=='_';
+}
+
+static string sourceWord( const string &line,size_t &pos ){
+	while( pos<line.size() && (line[pos]==' ' || line[pos]=='\t') ) ++pos;
+	size_t start=pos;
+	while( pos<line.size() && isSourceWordChar(line[pos]) ) ++pos;
+	return line.substr(start,pos-start);
+}
+
+static void collectForwardStructNames( const string &source,set<string> &names,set<string> &visited ){
+	char fullPath[MAX_PATH],*filePart=0;
+	if( !GetFullPathNameA(source.c_str(),MAX_PATH,fullPath,&filePart) ) return;
+	string path=tolower(fullPath);
+	if( !visited.insert(path).second ) return;
+
+	ifstream input(path.c_str());
+	if( !input.good() ) return;
+	string line;
+	while( getline(input,line) ){
+		size_t pos=0;
+		string keyword=tolower(sourceWord(line,pos));
+		if( keyword=="type" || keyword=="class" ){
+			string name=sourceWord(line,pos);
+			if( name.size() ) names.insert(tolower(name));
+		}else if( keyword=="include" || keyword=="import" ){
+			size_t quote=line.find('"',pos);
+			if( quote==string::npos ) continue;
+			size_t endQuote=line.find('"',quote+1);
+			if( endQuote==string::npos ) continue;
+			collectForwardStructNames(line.substr(quote+1,endQuote-quote-1),names,visited);
+		}
+	}
+}
+
 Parser::Parser( Toker &t ):toker(&t),main_toker(&t){
 }
 
 ProgNode *Parser::parse(const string &main, bool debug){
 
 	incfile=main;
+	set<string> scannedFiles;
+	collectForwardStructNames(main,forwardStructNames,scannedFiles);
 
 	consts=d_new DeclSeqNode();
 	structs=d_new DeclSeqNode();
@@ -152,7 +190,7 @@ void Parser::parseStmtSeq( StmtSeqNode *stmts, int scope, bool debug ){
 				break;
 			}
 				string ident=parseIdent();
-				string tag=parseExprTypeTag();
+				string tag=parseExprTypeTag(ident);
 				if( arrayDecls.find(ident)==arrayDecls.end() && arrayDecls.find(qualifyName(ident))==arrayDecls.end()
 					&& toker->curr()!='=' && toker->curr()!='\\' && toker->curr()!='[' ){
 					//must be a function
@@ -487,26 +525,41 @@ string Parser::parseTypeTag(){
 	return "";
 }
 
-string Parser::parseExprTypeTag(){
+bool Parser::isStructTypeName(const string &ident) const{
+	string qualified=qualifyName(ident);
+	if( forwardStructNames.find(tolower(qualified))!=forwardStructNames.end() ||
+		forwardStructNames.find(tolower(ident))!=forwardStructNames.end() ) return true;
+	for( vector<DeclNode*>::const_iterator i=structs->decls.begin();i!=structs->decls.end();++i ){
+		StructDeclNode *decl=static_cast<StructDeclNode*>(*i);
+		if( decl->ident==qualified || decl->ident==ident ) return true;
+	}
+	return false;
+}
+
+string Parser::parseExprTypeTag(const string &ident){
 	if( toker->curr()==':' ){
-		toker->next();
-		if( toker->curr()==IDENT ){
-			string name=parseIdent();
-			while( toker->curr()=='.' && toker->lookAhead(1)==IDENT ){
-				toker->next();name+="."+parseIdent();
-			}
+		int typeToken=toker->lookAhead(1);
+		if( typeToken==IDENT ){
+			string name=toker->textAhead(1);
+			if( enumNames.find(ident)!=enumNames.end() || !isStructTypeName(name) ) return "";
+			toker->next();toker->next();
 			return qualifyName(name);
 		}
-		int typeToken=toker->curr();
-		toker->next();
+		if( typeToken!=BBINT && typeToken!=BBFLOAT && typeToken!=BBSTR && typeToken!=BBBOOL && typeToken!=BBVAR ) return "";
+		toker->next();toker->next();
 		switch( typeToken ){
 		case BBINT:return "%";
 		case BBFLOAT:return "#";
 		case BBSTR:return "$";
 		case BBBOOL:return "%";
 		case BBVAR:return "?";
-		default:ex("type name (int, float, string, bool, or var)");
+		default:return "";
 		}
+	}
+	if( toker->curr()=='.' && toker->lookAhead(1)==IDENT && toker->lookAhead(2)!='(' &&
+		enumNames.find(ident)==enumNames.end() && isStructTypeName(toker->textAhead(1)) ){
+		toker->next();
+		return qualifyName(parseIdent());
 	}
 	switch( toker->curr() ){
 	case '%':toker->next();return "%";
@@ -519,7 +572,7 @@ string Parser::parseExprTypeTag(){
 
 VarNode *Parser::parseVar(){
 	string ident=parseIdent();
-	string tag=parseExprTypeTag();
+	string tag=parseExprTypeTag(ident);
 	return parseVar( ident,tag );
 }
 
@@ -540,7 +593,7 @@ VarNode *Parser::parseVar( const string &ident,const string &tag ){
 			if( toker->curr()=='.' && toker->lookAhead(1)==IDENT && toker->lookAhead(2)=='(' ) break;
 			toker->next();
 			string ident=parseIdent();
-			string tag=parseExprTypeTag();
+			string tag=parseExprTypeTag(ident);
 			ExprNode *expr=d_new VarExprNode( var.release() );
 			var=d_new FieldVarNode( expr,ident,tag );
 		}else if( toker->curr()=='[' ){
@@ -1044,7 +1097,7 @@ ExprNode *Parser::parsePrimary( bool opt ){
 		toker->next();break;
 	case IDENT:
 		ident=parseIdent();
-		tag=parseExprTypeTag();
+		tag=parseExprTypeTag(ident);
 		if( toker->curr()=='.' && toker->lookAhead(2)=='(' ){
 			toker->next();string member=parseIdent();
 			toker->next();
