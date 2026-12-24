@@ -1,0 +1,2 @@
+Title: Upcoming v26.2 BlitzDX Engine!
+Description: Vulkan, more Post processing for DX12, andddd CROSS platform will be finally here and solved in v26.2, it is also major toward our SCP Containment Breach X64 conversion, it will use this new v26.2. Release in February 19-26th!
