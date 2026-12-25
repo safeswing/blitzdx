@@ -1,3 +1,9 @@
 Title: Upcoming v26.2 BlitzDX Engine!
 Description: Vulkan, more Post processing for DX12, andddd CROSS platform will be finally here and solved in v26.2, it is also major toward our SCP Containment Breach X64 conversion, it will use this new v26.2. Release in February 19-26th!
-Tags: Engine
+
+How this will change stuff
+
+First, Vulkan. this will open options to make cross platform exporting and the engine itself. for Android and Linux.
+Second Post Processing. More Improved God Rays and Volumetric Fogs
+last, SCP:CB its obvious why this change very much, no more MAV
+Tags: Engine, Tech
