@@ -9,7 +9,10 @@
 #include <dxgi1_4.h>
 #include <wrl/client.h>
 #include <vector>
+#include <algorithm>
 #include <cmath>
+#include <iomanip>
+#include <commdlg.h>
 
 #define NK_INCLUDE_FIXED_TYPES
 #define NK_INCLUDE_DEFAULT_ALLOCATOR
@@ -30,6 +33,7 @@ const wchar_t *ConsolePaneClass=L"BlitzDXConsolePane";
 const UINT FrameCount=2;
 const int TextLimit=1024*1024-1;
 struct MenuItem{const char *label;UINT id;};
+struct SceneObject{string type,name;float x,y,z,rx,ry,rz,sx,sy,sz;vector<string> components;vector<bool> componentExpanded;bool transformExpanded;int meshColliderTarget;float lightIntensity,lightRange,spotAngle,lightR,lightG,lightB,lightWidth,lightHeight,colliderRadius,colliderHeight;};
 
 struct SurfaceState{
 	MainFrame *frame;
@@ -52,6 +56,18 @@ struct SurfaceState{
 	string lastSyncedText;
 	int textLength;
 	int activeTab;
+	bool viewportActive,createMenuOpen;
+	int createCategory;
+	bool gizmoDragging;
+	float lastMouseX,lastMouseY;
+	float gizmoDirX,gizmoDirY,gizmoAxisWorldLength;
+	float cameraYaw,cameraPitch,cameraDistance,cameraPanX,cameraPanY,cameraPanZ;
+	bool addComponentOpen;
+	bool assignColliderOpen;
+	int assigningObject;
+	vector<SceneObject> scene;
+	int selectedObject,activeGizmoAxis;
+	string scenePath;
 	bool focusEditor;
 	bool initialized;
 	bool compactChrome;
@@ -67,7 +83,7 @@ struct SurfaceState{
 	nk_bool optionAssociation,optionDirectSave,optionProfiling,optionNavigatorIcons;
 	int optionBackups;
 	string settingsError;
-	SurfaceState(MainFrame *owner):frame(owner),fenceEvent(0),nextFenceValue(0),rtvStride(0),width(0),height(0),pendingWidth(0),pendingHeight(0),context(0),text(TextLimit+1),textLength(0),activeTab(-1),focusEditor(false),initialized(false),compactChrome(false),reloadEditorNextFrame(false),rendering(false),resizePending(false),aboutOpen(false),settingsOpen(false),rendererOpen(false),commandLineOpen(false),findOpen(false),findReplaceMode(false),developerOpen(false),developerAuthenticated(false),alertOpen(false),findMatchCase(false),findWholeWord(false),findPointCursor(true),rendererDX12(nk_true),optionAssociation(prefs.registerBBFileAssociation),optionDirectSave(prefs.saveDirectToBB),optionProfiling(prefs.debuggerProfilingEnabled),optionNavigatorIcons(prefs.navigatorUseIcons),optionBackups(prefs.edit_backup){
+	SurfaceState(MainFrame *owner):frame(owner),fenceEvent(0),nextFenceValue(0),rtvStride(0),width(0),height(0),pendingWidth(0),pendingHeight(0),context(0),text(TextLimit+1),textLength(0),activeTab(-1),viewportActive(true),createMenuOpen(false),createCategory(0),gizmoDragging(false),lastMouseX(0),lastMouseY(0),gizmoDirX(1),gizmoDirY(0),gizmoAxisWorldLength(1.4f),cameraYaw(.78f),cameraPitch(.48f),cameraDistance(10),cameraPanX(0),cameraPanY(0),cameraPanZ(0),addComponentOpen(false),assignColliderOpen(false),assigningObject(-1),selectedObject(-1),activeGizmoAxis(0),focusEditor(false),initialized(false),compactChrome(false),reloadEditorNextFrame(false),rendering(false),resizePending(false),aboutOpen(false),settingsOpen(false),rendererOpen(false),commandLineOpen(false),findOpen(false),findReplaceMode(false),developerOpen(false),developerAuthenticated(false),alertOpen(false),findMatchCase(false),findWholeWord(false),findPointCursor(true),rendererDX12(nk_true),optionAssociation(prefs.registerBBFileAssociation),optionDirectSave(prefs.saveDirectToBB),optionProfiling(prefs.debuggerProfilingEnabled),optionNavigatorIcons(prefs.navigatorUseIcons),optionBackups(prefs.edit_backup){
 		memset(fenceValues,0,sizeof(fenceValues));memset(commandLineText,0,sizeof(commandLineText));memset(findText,0,sizeof(findText));memset(replaceText,0,sizeof(replaceText));memset(developerPassword,0,sizeof(developerPassword));text[0]=0;
 	}
 	~SurfaceState(){
@@ -75,6 +91,132 @@ struct SurfaceState{
 		if(fenceEvent) CloseHandle(fenceEvent);
 	}
 };
+
+static SceneObject makeSceneObject(const char *type,int index){
+	SceneObject o;o.type=type;o.name=string(type)+" "+std::to_string(index+1);o.x=(float)(index%3)*2.0f;o.y=0;o.z=0;o.rx=o.ry=o.rz=0;o.sx=o.sy=o.sz=1;o.transformExpanded=true;o.meshColliderTarget=-1;o.lightIntensity=1;o.lightRange=10;o.spotAngle=45;o.lightR=o.lightG=o.lightB=1;o.lightWidth=o.lightHeight=1;o.colliderRadius=.5f;o.colliderHeight=2;
+	if(!strcmp(type,"Capsule"))o.components.push_back("CapsuleCollider");else if(!strcmp(type,"Circle"))o.components.push_back("SphereCollider");else o.components.push_back("BoxCollider");o.componentExpanded.push_back(true);
+	return o;
+}
+
+static void addSceneComponent(SceneObject&o,const string&name,int objectIndex){
+	if(find(o.components.begin(),o.components.end(),name)!=o.components.end())return;o.components.push_back(name);o.componentExpanded.push_back(true);if(name=="MeshCollider")o.meshColliderTarget=objectIndex;
+}
+
+static SceneObject makeLightObject(const char*type,int index){SceneObject o=makeSceneObject(type,index);o.name=string(type)+" "+std::to_string(index+1);o.components.clear();o.componentExpanded.clear();addSceneComponent(o,"Light",index);o.lightIntensity=1;o.lightRange=10;o.spotAngle=45;o.lightR=1;o.lightG=.94f;o.lightB=.82f;return o;}
+
+struct V3{float x,y,z;V3():x(0),y(0),z(0){}V3(float X,float Y,float Z):x(X),y(Y),z(Z){}};
+struct ScreenTri{float depth,x0,y0,x1,y1,x2,y2;nk_color color;};
+static V3 add3(const V3&a,const V3&b){return V3(a.x+b.x,a.y+b.y,a.z+b.z);}
+static V3 sub3(const V3&a,const V3&b){return V3(a.x-b.x,a.y-b.y,a.z-b.z);}
+static V3 mul3(const V3&a,float v){return V3(a.x*v,a.y*v,a.z*v);}
+static float dot3(const V3&a,const V3&b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+static V3 transformPoint(const SceneObject&o,V3 p){
+	p.x*=o.sx;p.y*=o.sy;p.z*=o.sz;
+	const float k=3.1415926535f/180.0f;float cx=cosf(o.rx*k),sx=sinf(o.rx*k),cy=cosf(o.ry*k),sy=sinf(o.ry*k),cz=cosf(o.rz*k),sz=sinf(o.rz*k);
+	V3 a(p.x,p.y*cx-p.z*sx,p.y*sx+p.z*cx);V3 b(a.x*cy+a.z*sy,a.y,-a.x*sy+a.z*cy);V3 c(b.x*cz-b.y*sz,b.x*sz+b.y*cz,b.z);return V3(c.x+o.x,c.y+o.y,c.z+o.z);
+}
+struct CameraProjection{V3 eye,right,up,forward;float cx,cy,focal;};
+static CameraProjection makeCameraProjection(SurfaceState*s,const struct nk_rect&r){
+	CameraProjection c;float cp=cosf(s->cameraPitch),sp=sinf(s->cameraPitch),cyaw=cosf(s->cameraYaw),syaw=sinf(s->cameraYaw);V3 target(s->cameraPanX,s->cameraPanY,s->cameraPanZ);
+	c.forward=V3(-cp*syaw,-sp,-cp*cyaw);c.right=V3(cyaw,0,-syaw);c.up=V3(-sp*syaw,cp,-sp*cyaw);c.eye=sub3(target,mul3(c.forward,s->cameraDistance));c.cx=r.x+r.w*.5f;c.cy=r.y+r.h*.53f;c.focal=min(r.w,r.h)*.9f;return c;
+}
+static bool projectPoint(const CameraProjection&c,const V3&p,float &x,float &y,float &depth){V3 q=sub3(p,c.eye);depth=dot3(q,c.forward);if(depth<.05f)return false;x=c.cx+dot3(q,c.right)*c.focal/depth;y=c.cy-dot3(q,c.up)*c.focal/depth;return true;}
+static void drawWorldLine(struct nk_command_buffer*canvas,const CameraProjection&c,const V3&a,const V3&b,nk_color color,float thick){float za=dot3(sub3(a,c.eye),c.forward),zb=dot3(sub3(b,c.eye),c.forward),x1,y1,z1,x2,y2,z2;const float nearPlane=1.25f;if(za<nearPlane||zb<nearPlane||!projectPoint(c,a,x1,y1,z1)||!projectPoint(c,b,x2,y2,z2))return;
+	float dx=x2-x1,dy=y2-y1,t0=0,t1=1;float left=canvas->clip.x,top=canvas->clip.y,right=left+canvas->clip.w,bottom=top+canvas->clip.h;float p[4]={-dx,dx,-dy,dy},q[4]={x1-left,right-x1,y1-top,bottom-y1};for(int i=0;i<4;++i){if(fabsf(p[i])<.00001f){if(q[i]<0)return;}else{float t=q[i]/p[i];if(p[i]<0)t0=max(t0,t);else t1=min(t1,t);if(t0>t1)return;}}nk_stroke_line(canvas,x1+t0*dx,y1+t0*dy,x1+t1*dx,y1+t1*dy,thick,color);
+}
+static bool isLightObject(const SceneObject&o){return o.type=="Spot Light"||o.type=="Rectangle Light"||o.type=="Directional Light";}
+static bool hasLightComponent(const SceneObject&o){return isLightObject(o)||find(o.components.begin(),o.components.end(),"Light")!=o.components.end();}
+static V3 normalize3(const V3&v){float n=sqrtf(dot3(v,v));return n>.0001f?mul3(v,1.0f/n):V3(0,1,0);}
+static nk_color litFaceColor(SurfaceState*s,const SceneObject&object,const V3&a,const V3&b,const V3&c){
+	V3 normal=normalize3(V3((b.y-a.y)*(c.z-a.z)-(b.z-a.z)*(c.y-a.y),(b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z),(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)));V3 center=mul3(add3(add3(a,b),c),1.0f/3.0f);float lr=.32f,lg=.32f,lb=.32f;
+	for(size_t i=0;i<s->scene.size();++i){const SceneObject&light=s->scene[i];if(!hasLightComponent(light))continue;float amount=0;V3 toLight;
+		if(light.type=="Directional Light"){V3 direction=sub3(transformPoint(light,V3(0,0,-1)),V3(light.x,light.y,light.z));toLight=mul3(normalize3(direction),-1);amount=light.lightIntensity*.75f;}
+		else{V3 lightPos(light.x,light.y,light.z);V3 delta=sub3(lightPos,center);float distance=sqrtf(dot3(delta,delta));if(distance>=light.lightRange||distance<.001f)continue;toLight=mul3(delta,1.0f/distance);amount=light.lightIntensity/(1.0f+(distance/max(.1f,light.lightRange))*(distance/max(.1f,light.lightRange))*3.0f);if(light.type=="Spot Light"){V3 emit=normalize3(sub3(transformPoint(light,V3(0,0,-1)),lightPos));float cone=dot3(mul3(toLight,-1),emit);if(cone<cosf(light.spotAngle*.00872664626f))continue;amount*=max(0.0f,min(1.0f,(cone-cosf(light.spotAngle*.00872664626f))/.2f));}}
+		float diffuse=max(0.0f,dot3(normal,toLight));lr+=amount*diffuse*light.lightR;lg+=amount*diffuse*light.lightG;lb+=amount*diffuse*light.lightB;
+	}
+	float baseR=object.type=="Circle"?120:object.type=="Plane"?90:object.type=="Capsule"?105:100;float baseG=object.type=="Circle"?145:object.type=="Plane"?105:object.type=="Capsule"?125:135;float baseB=object.type=="Circle"?175:object.type=="Plane"?130:object.type=="Capsule"?165:185;
+	return nk_rgb((int)min(255.0f,baseR*min(1.6f,lr)),(int)min(255.0f,baseG*min(1.6f,lg)),(int)min(255.0f,baseB*min(1.6f,lb)));
+}
+
+static bool saveScene(SurfaceState *s,bool saveAs){
+	char path[MAX_PATH]={0};if(!s->scenePath.empty())strncpy_s(path,s->scenePath.c_str(),_TRUNCATE);
+	if(saveAs||s->scenePath.empty()){
+		OPENFILENAMEA ofn={};ofn.lStructSize=sizeof(ofn);ofn.hwndOwner=s->frame->GetSafeHwnd();ofn.lpstrFilter="BlitzDX Scene (*.bscene)\0*.bscene\0All Files (*.*)\0*.*\0";ofn.lpstrFile=path;ofn.nMaxFile=MAX_PATH;ofn.lpstrDefExt="bscene";ofn.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST;
+		if(!GetSaveFileNameA(&ofn))return false;
+	}
+	ofstream out(path);if(!out)return false;out<<"BSCENE 3\n"<<s->scene.size()<<"\n";
+	for(size_t i=0;i<s->scene.size();++i){const SceneObject &o=s->scene[i];out<<quoted(o.type)<<' '<<quoted(o.name)<<' '<<o.x<<' '<<o.y<<' '<<o.z<<' '<<o.rx<<' '<<o.ry<<' '<<o.rz<<' '<<o.sx<<' '<<o.sy<<' '<<o.sz<<' '<<o.components.size();for(size_t c=0;c<o.components.size();++c)out<<' '<<quoted(o.components[c]);out<<' '<<o.meshColliderTarget<<' '<<o.lightIntensity<<' '<<o.lightRange<<' '<<o.spotAngle<<' '<<o.lightR<<' '<<o.lightG<<' '<<o.lightB<<' '<<o.lightWidth<<' '<<o.lightHeight<<' '<<o.colliderRadius<<' '<<o.colliderHeight<<'\n';}
+	if(!out)return false;s->scenePath=path;return true;
+}
+
+static bool openScene(SurfaceState *s){
+	char path[MAX_PATH]={0};OPENFILENAMEA ofn={};ofn.lStructSize=sizeof(ofn);ofn.hwndOwner=s->frame->GetSafeHwnd();ofn.lpstrFilter="BlitzDX Scene (*.bscene)\0*.bscene\0All Files (*.*)\0*.*\0";ofn.lpstrFile=path;ofn.nMaxFile=MAX_PATH;ofn.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;
+	if(!GetOpenFileNameA(&ofn))return false;ifstream in(path);string magic;int version=0;size_t count=0;if(!(in>>magic>>version)||magic!="BSCENE"||(version<1||version>3)||!(in>>count)||count>100000)return false;
+	vector<SceneObject> loaded;for(size_t i=0;i<count;++i){SceneObject o=makeSceneObject("Cube",(int)i);o.components.clear();o.componentExpanded.clear();if(!(in>>quoted(o.type)>>quoted(o.name)>>o.x>>o.y>>o.z>>o.rx>>o.ry>>o.rz>>o.sx>>o.sy>>o.sz))return false;if(version>=2){size_t componentCount=0;if(!(in>>componentCount)||componentCount>1000)return false;for(size_t c=0;c<componentCount;++c){string component;if(!(in>>quoted(component)))return false;o.components.push_back(component);o.componentExpanded.push_back(true);}}else{if(o.type=="Capsule")o.components.push_back("CapsuleCollider");else if(o.type=="Circle")o.components.push_back("SphereCollider");else o.components.push_back("BoxCollider");o.componentExpanded.push_back(true);}if(version>=3&&!(in>>o.meshColliderTarget>>o.lightIntensity>>o.lightRange>>o.spotAngle>>o.lightR>>o.lightG>>o.lightB>>o.lightWidth>>o.lightHeight>>o.colliderRadius>>o.colliderHeight))return false;loaded.push_back(o);}
+	s->scene.swap(loaded);s->selectedObject=s->scene.empty()?-1:0;s->scenePath=path;return true;
+}
+
+static void drawViewport(SurfaceState *s,float height){
+	struct nk_context *ctx=s->context;
+	nk_layout_row_static(ctx,30,90,3);
+	if(nk_button_label(ctx,"+ Create")){s->createCategory=0;s->createMenuOpen=!s->createMenuOpen;}
+	if(nk_button_label(ctx,"Open Scene")){if(!openScene(s))s->frame->showNuklearAlert("Scene", "Could not open that .bscene file.");}
+	if(nk_button_label(ctx,"Save Scene")){if(!saveScene(s,false))s->frame->showNuklearAlert("Scene", "Could not save the .bscene file.");}
+	if(s->createMenuOpen){
+		if(nk_popup_begin(ctx,NK_POPUP_STATIC,"Create",NK_WINDOW_BORDER|NK_WINDOW_TITLE,nk_rect(18,126,250,300))){
+			if(s->createCategory==0){nk_layout_row_dynamic(ctx,30,1);if(nk_button_label(ctx,"Models  >"))s->createCategory=1;nk_layout_row_dynamic(ctx,30,1);if(nk_button_label(ctx,"Lights  >"))s->createCategory=2;}
+			else{nk_layout_row_dynamic(ctx,26,1);if(nk_button_label(ctx,"< Back"))s->createCategory=0;const char *models[]={"Cube","Plane","Circle","Capsule"};const char *lights[]={"Spot Light","Rectangle Light","Directional Light"};const char **items=s->createCategory==1?models:lights;int count=s->createCategory==1?4:3;for(int i=0;i<count;++i){nk_layout_row_dynamic(ctx,30,1);if(nk_button_label(ctx,items[i])){int objectIndex=(int)s->scene.size();if(s->createCategory==1)s->scene.push_back(makeSceneObject(items[i],objectIndex));else s->scene.push_back(makeLightObject(items[i],objectIndex));s->selectedObject=(int)s->scene.size()-1;s->createMenuOpen=false;nk_popup_close(ctx);}}
+			}
+			nk_popup_end(ctx);
+		}else s->createMenuOpen=false;
+	}
+	float usable=max(80.0f,height-35);
+	nk_layout_row_begin(ctx,NK_DYNAMIC,usable,3);nk_layout_row_push(ctx,0.21f);
+	if(nk_group_begin(ctx,"Hierarchy",NK_WINDOW_BORDER)){nk_layout_row_dynamic(ctx,25,1);nk_label(ctx,"HIERARCHY",NK_TEXT_LEFT);nk_rule_horizontal(ctx,nk_rgb(60,67,78),false);for(size_t i=0;i<s->scene.size();++i){nk_layout_row_dynamic(ctx,25,1);nk_bool selected=(int)i==s->selectedObject;if(nk_selectable_label(ctx,s->scene[i].name.c_str(),NK_TEXT_LEFT,&selected))s->selectedObject=(int)i;}}nk_group_end(ctx);
+	nk_layout_row_push(ctx,0.56f);
+	if(nk_group_begin(ctx,"Scene Viewport",NK_WINDOW_BORDER|NK_WINDOW_NO_SCROLLBAR)){
+		nk_layout_row_dynamic(ctx,usable-8,1);struct nk_rect r=nk_widget_bounds(ctx);struct nk_command_buffer *canvas=nk_window_get_canvas(ctx);
+		nk_fill_rect(canvas,r,2,nk_rgb(28,34,43));struct nk_rect previousClip=canvas->clip;nk_push_scissor(canvas,r);CameraProjection camera=makeCameraProjection(s,r);bool overView=nk_input_is_mouse_hovering_rect(&ctx->input,r)!=0;
+		if(overView){if(nk_input_is_mouse_down(&ctx->input,NK_BUTTON_RIGHT)){s->cameraYaw+=ctx->input.mouse.delta.x*.009f;s->cameraPitch=max(.22f,min(1.42f,s->cameraPitch+ctx->input.mouse.delta.y*.009f));}if(nk_input_is_mouse_down(&ctx->input,NK_BUTTON_MIDDLE)){float unit=s->cameraDistance/camera.focal;s->cameraPanX-=unit*(ctx->input.mouse.delta.x*camera.right.x-ctx->input.mouse.delta.y*camera.up.x);s->cameraPanY+=unit*ctx->input.mouse.delta.y*camera.up.y;s->cameraPanZ-=unit*(ctx->input.mouse.delta.x*camera.right.z-ctx->input.mouse.delta.y*camera.up.z);}if(fabsf(ctx->input.mouse.scroll_delta.y)>.001f)s->cameraDistance=max(1.25f,min(80.0f,s->cameraDistance*powf(.82f,ctx->input.mouse.scroll_delta.y)));}
+		camera=makeCameraProjection(s,r);
+		float gridRange=min(400.0f,max(18.0f,s->cameraDistance*4+max(fabsf(s->cameraPanX),fabsf(s->cameraPanZ))));int gridStep=max(1,(int)ceilf(gridRange/12.0f));int gridLimit=(int)ceilf(gridRange/gridStep)*gridStep;for(int i=-gridLimit;i<=gridLimit;i+=gridStep){nk_color grid=(i==0)?nk_rgb(76,92,112):nk_rgb(43,52,64);drawWorldLine(canvas,camera,V3((float)i,0,(float)-gridLimit),V3((float)i,0,(float)gridLimit),grid,i==0?1.6f:1);drawWorldLine(canvas,camera,V3((float)-gridLimit,0,(float)i),V3((float)gridLimit,0,(float)i),grid,i==0?1.6f:1);}
+		float axisLength=min(30.0f,max(8.0f,s->cameraDistance*2.0f));drawWorldLine(canvas,camera,V3(-axisLength,0,0),V3(axisLength,0,0),nk_rgb(202,75,75),2);drawWorldLine(canvas,camera,V3(0,-8,0),V3(0,8,0),nk_rgb(90,195,112),2);drawWorldLine(canvas,camera,V3(0,0,-axisLength),V3(0,0,axisLength),nk_rgb(91,143,226),2);
+		vector<V3> centers(s->scene.size());vector<float> centerX(s->scene.size()),centerY(s->scene.size());
+		for(size_t i=0;i<s->scene.size();++i){SceneObject &o=s->scene[i];centers[i]=V3(o.x,o.y,o.z);float px,py,depth;if(!projectPoint(camera,centers[i],px,py,depth))continue;centerX[i]=px;centerY[i]=py;
+			if(hasLightComponent(o)){nk_color lightColor=nk_rgb((int)(255*o.lightR),(int)(255*o.lightG),(int)(255*o.lightB));nk_fill_circle(canvas,nk_rect(px-7,py-7,14,14),lightColor);nk_stroke_circle(canvas,nk_rect(px-9,py-9,18,18),2,nk_rgb(255,229,135));if(isLightObject(o)){V3 emit=normalize3(sub3(transformPoint(o,V3(0,0,-1)),centers[i]));float length=o.type=="Directional Light"?axisLength:4.0f;drawWorldLine(canvas,camera,centers[i],add3(centers[i],mul3(emit,length)),nk_rgb(255,221,112),2);if(o.type=="Spot Light"){V3 side=normalize3(sub3(transformPoint(o,V3(1,0,0)),centers[i]));float a=o.spotAngle*.00872664626f;V3 left=normalize3(add3(mul3(emit,cosf(a)),mul3(side,sinf(a)))),right=normalize3(sub3(mul3(emit,cosf(a)),mul3(side,sinf(a))));drawWorldLine(canvas,camera,centers[i],add3(centers[i],mul3(left,length)),nk_rgb(255,221,112),1);drawWorldLine(canvas,camera,centers[i],add3(centers[i],mul3(right,length)),nk_rgb(255,221,112),1);}continue;}}
+			nk_color col=(int)i==s->selectedObject?nk_rgb(135,190,255):nk_rgb(190,201,218);bool meshOutline=false;for(size_t owner=0;owner<s->scene.size();++owner)for(size_t ci=0;ci<s->scene[owner].components.size();++ci)if(s->scene[owner].components[ci]=="MeshCollider"&&s->scene[owner].meshColliderTarget==(int)i)meshOutline=true;if(meshOutline)col=nk_rgb(91,239,126);vector<V3> vertices,triangles;vector<pair<int,int>> edges;
+			if(o.type=="Cube"){vertices.push_back(V3(-.5f,-.5f,-.5f));vertices.push_back(V3(.5f,-.5f,-.5f));vertices.push_back(V3(.5f,.5f,-.5f));vertices.push_back(V3(-.5f,.5f,-.5f));vertices.push_back(V3(-.5f,-.5f,.5f));vertices.push_back(V3(.5f,-.5f,.5f));vertices.push_back(V3(.5f,.5f,.5f));vertices.push_back(V3(-.5f,.5f,.5f));int e[12][2]={{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};int f[12][3]={{0,2,1},{0,3,2},{4,5,6},{4,6,7},{0,1,5},{0,5,4},{1,2,6},{1,6,5},{2,3,7},{2,7,6},{3,0,4},{3,4,7}};for(int k=0;k<12;++k)edges.push_back(make_pair(e[k][0],e[k][1]));for(int k=0;k<12;++k){triangles.push_back(vertices[f[k][0]]);triangles.push_back(vertices[f[k][1]]);triangles.push_back(vertices[f[k][2]]);}}
+			else if(o.type=="Plane"){vertices.push_back(V3(-.5f,0,-.5f));vertices.push_back(V3(.5f,0,-.5f));vertices.push_back(V3(.5f,0,.5f));vertices.push_back(V3(-.5f,0,.5f));for(int k=0;k<4;++k)edges.push_back(make_pair(k,(k+1)%4));triangles.push_back(vertices[0]);triangles.push_back(vertices[2]);triangles.push_back(vertices[1]);triangles.push_back(vertices[0]);triangles.push_back(vertices[3]);triangles.push_back(vertices[2]);}
+			else if(o.type=="Circle"){vertices.push_back(V3(0,0,0));for(int k=0;k<32;++k){float a=6.2831853f*k/32;vertices.push_back(V3(cosf(a)*.5f,0,sinf(a)*.5f));}for(int k=1;k<=32;++k){edges.push_back(make_pair(k,k==32?1:k+1));triangles.push_back(vertices[0]);triangles.push_back(vertices[k==32?1:k+1]);triangles.push_back(vertices[k]);}}
+			else{const int ringCount=6,segments=16;float ys[ringCount]={-.8f,-.65f,-.3f,.3f,.65f,.8f},radii[ringCount]={0,.23f,.3f,.3f,.23f,0};vertices.push_back(V3(0,ys[0],0));for(int ring=1;ring<ringCount-1;++ring)for(int k=0;k<segments;++k){float a=6.2831853f*k/segments;vertices.push_back(V3(cosf(a)*radii[ring],ys[ring],sinf(a)*radii[ring]));}int top=(int)vertices.size();vertices.push_back(V3(0,ys[ringCount-1],0));for(int ring=0;ring<ringCount-2;++ring){int baseA=ring==0?0:1+(ring-1)*segments;int baseB=1+ring*segments;if(ring==0){for(int k=0;k<segments;++k){int a=baseB+k,b=baseB+(k+1)%segments;edges.push_back(make_pair(0,a));triangles.push_back(vertices[0]);triangles.push_back(vertices[b]);triangles.push_back(vertices[a]);}}else{for(int k=0;k<segments;++k){int a=baseA+k,b=baseA+(k+1)%segments,c=baseB+k,d=baseB+(k+1)%segments;edges.push_back(make_pair(a,c));edges.push_back(make_pair(a,b));triangles.push_back(vertices[a]);triangles.push_back(vertices[b]);triangles.push_back(vertices[c]);triangles.push_back(vertices[b]);triangles.push_back(vertices[d]);triangles.push_back(vertices[c]);}}}int last=1+(ringCount-3)*segments;for(int k=0;k<segments;++k){int a=last+k,b=last+(k+1)%segments;edges.push_back(make_pair(a,top));triangles.push_back(vertices[a]);triangles.push_back(vertices[b]);triangles.push_back(vertices[top]);}}
+			vector<ScreenTri> projected;for(size_t k=0;k+2<triangles.size();k+=3){V3 a=transformPoint(o,triangles[k]),b=transformPoint(o,triangles[k+1]),c=transformPoint(o,triangles[k+2]);V3 normal((b.y-a.y)*(c.z-a.z)-(b.z-a.z)*(c.y-a.y),(b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z),(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x));V3 center=mul3(add3(add3(a,b),c),1.0f/3.0f);if(dot3(normal,sub3(camera.eye,center))<=0)continue;ScreenTri t;float da,db,dc;if(projectPoint(camera,a,t.x0,t.y0,da)&&projectPoint(camera,b,t.x1,t.y1,db)&&projectPoint(camera,c,t.x2,t.y2,dc)){t.depth=(da+db+dc)/3;t.color=litFaceColor(s,o,a,b,c);projected.push_back(t);}}
+			sort(projected.begin(),projected.end(),[](const ScreenTri&a,const ScreenTri&b){return a.depth>b.depth;});for(size_t k=0;k<projected.size();++k)nk_fill_triangle(canvas,projected[k].x0,projected[k].y0,projected[k].x1,projected[k].y1,projected[k].x2,projected[k].y2,projected[k].color);
+			for(size_t k=0;k<edges.size();++k)drawWorldLine(canvas,camera,transformPoint(o,vertices[edges[k].first]),transformPoint(o,vertices[edges[k].second]),col,(int)i==s->selectedObject?2:1);
+		}
+		if(overView&&nk_input_is_mouse_pressed(&ctx->input,NK_BUTTON_LEFT)){
+			float mx=ctx->input.mouse.pos.x,my=ctx->input.mouse.pos.y;int hit=-1;for(int i=(int)s->scene.size()-1;i>=0;--i)if(i<(int)centerX.size()&&fabsf(mx-centerX[i])<24&&fabsf(my-centerY[i])<24){hit=i;break;}if(hit>=0)s->selectedObject=hit;
+			if(s->selectedObject>=0&&s->selectedObject<(int)s->scene.size()){V3 origin(s->scene[s->selectedObject].x,s->scene[s->selectedObject].y,s->scene[s->selectedObject].z);float ox,oy,od;if(projectPoint(camera,origin,ox,oy,od)){float ex,ey,ed;V3 axis[3]={V3(1,0,0),V3(0,1,0),V3(0,0,1)};int chosen=-1;float nearest=11,bestX=1,bestY=0;for(int a=0;a<3;++a){if(projectPoint(camera,add3(origin,mul3(axis[a],1.4f)),ex,ey,ed)){float vx=ex-ox,vy=ey-oy,len=vx*vx+vy*vy,t=len>0?max(0.0f,min(1.0f,((mx-ox)*vx+(my-oy)*vy)/len)):0;float dist=sqrtf((mx-ox-vx*t)*(mx-ox-vx*t)+(my-oy-vy*t)*(my-oy-vy*t));if(dist<nearest){nearest=dist;chosen=a;bestX=vx;bestY=vy;}}}if(chosen>=0){s->activeGizmoAxis=chosen;s->gizmoDirX=bestX;s->gizmoDirY=bestY;s->gizmoAxisWorldLength=1.4f;s->gizmoDragging=true;s->lastMouseX=mx;s->lastMouseY=my;}}}
+		}
+		if(s->gizmoDragging){if(nk_input_is_mouse_down(&ctx->input,NK_BUTTON_LEFT)&&s->selectedObject>=0&&(int)s->scene.size()>s->selectedObject&&overView){float mx=ctx->input.mouse.pos.x,my=ctx->input.mouse.pos.y;float dx=mx-s->lastMouseX,dy=my-s->lastMouseY,denom=s->gizmoDirX*s->gizmoDirX+s->gizmoDirY*s->gizmoDirY;float amount=denom>.001f?(dx*s->gizmoDirX+dy*s->gizmoDirY)*s->gizmoAxisWorldLength/denom:0;SceneObject &o=s->scene[s->selectedObject];if(s->activeGizmoAxis==0)o.x+=amount;else if(s->activeGizmoAxis==1)o.y+=amount;else o.z+=amount;s->lastMouseX=mx;s->lastMouseY=my;}else if(!nk_input_is_mouse_down(&ctx->input,NK_BUTTON_LEFT))s->gizmoDragging=false;}
+		if(s->selectedObject>=0&&s->selectedObject<(int)s->scene.size()){V3 p(s->scene[s->selectedObject].x,s->scene[s->selectedObject].y,s->scene[s->selectedObject].z);float x,y,d;if(projectPoint(camera,p,x,y,d)){V3 axis[3]={V3(1,0,0),V3(0,1,0),V3(0,0,1)};nk_color colors[3]={nk_rgb(235,91,91),nk_rgb(112,210,130),nk_rgb(100,155,255)};for(int a=0;a<3;++a)drawWorldLine(canvas,camera,p,add3(p,mul3(axis[a],1.4f)),colors[a],3);}}
+		nk_push_scissor(canvas,previousClip);nk_layout_row_dynamic(ctx,20,1);nk_label(ctx,"Right drag: orbit   Middle drag: pan   Wheel: zoom   Drag axis: move",NK_TEXT_LEFT);
+	}nk_group_end(ctx);
+	nk_layout_row_push(ctx,0.23f);
+	if(nk_group_begin(ctx,"Inspector",NK_WINDOW_BORDER)){nk_layout_row_dynamic(ctx,25,1);nk_label(ctx,"INSPECTOR",NK_TEXT_LEFT);if(s->selectedObject>=0&&s->selectedObject<(int)s->scene.size()){SceneObject &o=s->scene[s->selectedObject];nk_layout_row_dynamic(ctx,28,1);nk_label(ctx,o.name.c_str(),NK_TEXT_LEFT);
+		nk_layout_row_dynamic(ctx,26,1);if(nk_button_label(ctx,o.transformExpanded?"v  Transform":">  Transform"))o.transformExpanded=!o.transformExpanded;if(o.transformExpanded){nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Position X",-10000,&o.x,10000,.1f,.1f);nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Position Y",-10000,&o.y,10000,.1f,.1f);nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Position Z",-10000,&o.z,10000,.1f,.1f);nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Rotation X",-3600,&o.rx,3600,1,1);nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Rotation Y",-3600,&o.ry,3600,1,1);nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Rotation Z",-3600,&o.rz,3600,1,1);nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Scale X",.01f,&o.sx,1000,.1f,.1f);nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Scale Y",.01f,&o.sy,1000,.1f,.1f);nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Scale Z",.01f,&o.sz,1000,.1f,.1f);}
+		nk_layout_row_dynamic(ctx,24,1);nk_label(ctx,"Move Gizmo",NK_TEXT_LEFT);nk_layout_row_dynamic(ctx,26,3);if(nk_button_label(ctx,s->activeGizmoAxis==0?"[ X ]":"X"))s->activeGizmoAxis=0;if(nk_button_label(ctx,s->activeGizmoAxis==1?"[ Y ]":"Y"))s->activeGizmoAxis=1;if(nk_button_label(ctx,s->activeGizmoAxis==2?"[ Z ]":"Z"))s->activeGizmoAxis=2;
+		nk_layout_row_dynamic(ctx,26,2);if(nk_button_label(ctx,"- 0.25")){if(s->activeGizmoAxis==0)o.x-=.25f;else if(s->activeGizmoAxis==1)o.y-=.25f;else o.z-=.25f;}if(nk_button_label(ctx,"+ 0.25")){if(s->activeGizmoAxis==0)o.x+=.25f;else if(s->activeGizmoAxis==1)o.y+=.25f;else o.z+=.25f;}
+			nk_layout_row_dynamic(ctx,25,1);nk_label(ctx,"Components",NK_TEXT_LEFT);for(size_t ci=0;ci<o.components.size();++ci){if(ci>=o.componentExpanded.size())o.componentExpanded.push_back(true);nk_layout_row_dynamic(ctx,26,2);string componentButton=(o.componentExpanded[ci]?"v  ":">  ")+o.components[ci];if(nk_button_label(ctx,componentButton.c_str()))o.componentExpanded[ci]=!o.componentExpanded[ci];if(nk_button_label(ctx,"Remove")){if(o.components[ci]=="MeshCollider")o.meshColliderTarget=-1;o.components.erase(o.components.begin()+ci);o.componentExpanded.erase(o.componentExpanded.begin()+ci);break;}
+			if(!o.componentExpanded[ci])continue;const string&component=o.components[ci];if(component=="MeshCollider"){nk_layout_row_dynamic(ctx,24,1);string assigned=o.meshColliderTarget>=0&&o.meshColliderTarget<(int)s->scene.size()?s->scene[o.meshColliderTarget].name:"None";nk_label(ctx,("Assigned Mesh: "+assigned).c_str(),NK_TEXT_LEFT);nk_layout_row_dynamic(ctx,26,1);if(nk_button_label(ctx,"Assign")){s->assigningObject=s->selectedObject;s->assignColliderOpen=!s->assignColliderOpen;}if(s->assignColliderOpen){nk_layout_row_dynamic(ctx,24,1);nk_label(ctx,"Select from Hierarchy",NK_TEXT_LEFT);for(size_t target=0;target<s->scene.size();++target){nk_layout_row_dynamic(ctx,25,1);if(nk_button_label(ctx,s->scene[target].name.c_str())){o.meshColliderTarget=(int)target;s->assignColliderOpen=false;}}}}
+			else if(component=="BoxCollider"){nk_layout_row_dynamic(ctx,24,1);nk_label(ctx,"Box collider follows object scale",NK_TEXT_LEFT);}
+			else if(component=="SphereCollider"){nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Radius",.01f,&o.colliderRadius,100,.05f,.05f);}
+			else if(component=="CapsuleCollider"){nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Radius",.01f,&o.colliderRadius,100,.05f,.05f);nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Height",.01f,&o.colliderHeight,100,.1f,.1f);}
+			else if(component=="Light"){nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Intensity",0,&o.lightIntensity,20,.1f,.1f);nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Range",.1f,&o.lightRange,500,.5f,.5f);nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Color R",0,&o.lightR,1,.05f,.05f);nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Color G",0,&o.lightG,1,.05f,.05f);nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Color B",0,&o.lightB,1,.05f,.05f);if(o.type=="Spot Light"){nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Spot Angle",1,&o.spotAngle,179,1,1);}if(o.type=="Rectangle Light"){nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Width",.1f,&o.lightWidth,100,.1f,.1f);nk_layout_row_dynamic(ctx,24,1);nk_property_float(ctx,"Height",.1f,&o.lightHeight,100,.1f,.1f);}}
+		}
+		nk_layout_row_dynamic(ctx,28,1);if(nk_button_label(ctx,"+ Add Component"))s->addComponentOpen=!s->addComponentOpen;if(s->addComponentOpen){const char *components[]={"BoxCollider","SphereCollider","CapsuleCollider","MeshCollider","MeshRenderer","Light","Camera"};nk_layout_row_dynamic(ctx,24,1);nk_label(ctx,"Choose component",NK_TEXT_LEFT);for(int ci=0;ci<7;++ci){nk_layout_row_dynamic(ctx,25,1);if(nk_button_label(ctx,components[ci])){addSceneComponent(o,components[ci],s->selectedObject);s->addComponentOpen=false;}}}
+		}else{nk_layout_row_dynamic(ctx,24,1);nk_label(ctx,"Select an object",NK_TEXT_LEFT);}}nk_group_end(ctx);
+	nk_layout_row_end(ctx);
+}
 
 static void loadEditor(SurfaceState *s);
 
@@ -456,11 +598,13 @@ static void draw(SurfaceState *s){
 		nk_layout_row_static(ctx,28,64,7);
 		if(nk_button_label(ctx,"New")) command(s,ID_NEW);if(nk_button_label(ctx,"Open")) command(s,ID_OPEN);if(nk_button_label(ctx,"Save")) command(s,ID_SAVE);if(nk_button_label(ctx,"Close")) command(s,ID_CLOSE);if(nk_button_label(ctx,"Find")) command(s,ID_FIND);if(nk_button_label(ctx,"Run")) command(s,ID_EXECUTE);if(nk_button_label(ctx,"Build")) command(s,ID_COMPILE);
 		int tabs=s->frame->nuklearTabCount();
-		if(tabs){
-			nk_layout_row_dynamic(ctx,27,tabs);
+		{
+			nk_layout_row_dynamic(ctx,27,tabs+1);
+			struct nk_rect viewportTab=nk_widget_bounds(ctx);if(nk_button_label(ctx,"Viewport"))s->viewportActive=true;if(s->viewportActive){float pulse=.5f+.5f*(float)sin(GetTickCount64()/240.0);nk_fill_rect(nk_window_get_canvas(ctx),nk_rect(viewportTab.x+3,viewportTab.y+viewportTab.h-3,max(0.0f,viewportTab.w-6),2),1,nk_rgb((int)(86+42*pulse),(int)(127+45*pulse),(int)(168+40*pulse)));}
 			// Selecting a tab changes native MFC windows; defer it until drawing ends.
-			for(int i=0;i<tabs;++i){struct nk_rect tabRect=nk_widget_bounds(ctx);string label=s->frame->nuklearTabText(i);if(nk_button_label(ctx,label.c_str()))PostMessage(s->frame->GetSafeHwnd(),WM_NUKLEAR_TAB_SELECT,(WPARAM)i,0);if(i==s->frame->nuklearCurrentTab()){float pulse=.5f+.5f*(float)sin(GetTickCount64()/240.0);struct nk_rect marker=nk_rect(tabRect.x+3,tabRect.y+tabRect.h-3,max(0.0f,tabRect.w-6),2);nk_fill_rect(nk_window_get_canvas(ctx),marker,1,nk_rgb((int)(86+42*pulse),(int)(127+45*pulse),(int)(168+40*pulse)));}}
-			if(s->frame->nuklearCurrentIsEditor()){
+			for(int i=0;i<tabs;++i){struct nk_rect tabRect=nk_widget_bounds(ctx);string label=s->frame->nuklearTabText(i);if(nk_button_label(ctx,label.c_str())){s->viewportActive=false;PostMessage(s->frame->GetSafeHwnd(),WM_NUKLEAR_TAB_SELECT,(WPARAM)i,0);}if(!s->viewportActive&&i==s->frame->nuklearCurrentTab()){float pulse=.5f+.5f*(float)sin(GetTickCount64()/240.0);struct nk_rect marker=nk_rect(tabRect.x+3,tabRect.y+tabRect.h-3,max(0.0f,tabRect.w-6),2);nk_fill_rect(nk_window_get_canvas(ctx),marker,1,nk_rgb((int)(86+42*pulse),(int)(127+45*pulse),(int)(168+40*pulse)));}}
+			if(s->viewportActive){drawViewport(s,contentHeight);}
+			else if(s->frame->nuklearCurrentIsEditor()){
 			float editorHeight=contentHeight;
 			int lineCount=1;for(int i=0;i<s->textLength;++i) if(s->text[i]=='\n') ++lineCount;
 			nk_layout_row_begin(ctx,NK_STATIC,editorHeight,2);
@@ -518,7 +662,7 @@ static void draw(SurfaceState *s){
 			nk_push_scissor(canvas,previousClip);
 			nk_layout_row_end(ctx);
 			}else{nk_layout_row_dynamic(ctx,contentHeight,1);nk_spacing(ctx,1);}
-		}else{nk_layout_row_dynamic(ctx,contentHeight,1);nk_label(ctx,"Open or create a BlitzBasic file to start editing.",NK_TEXT_LEFT);}
+		}
 		s->text[s->textLength]=0;
 		if(tabs&&s->frame->nuklearCurrentIsEditor()){string edited(s->text.data(),s->textLength);if(edited!=s->lastSyncedText){s->frame->nuklearSetText(edited,ctx->text_edit.cursor);s->lastSyncedText.swap(edited);}s->frame->nuklearSetSelection(ctx->text_edit.cursor,ctx->text_edit.select_start,ctx->text_edit.select_end);}
 		if(!s->compactChrome)drawConsole(s,(int)consoleHeight);
@@ -546,6 +690,7 @@ static void render(SurfaceState *s){
 static LRESULT CALLBACK surfaceProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
 	SurfaceState *s=(SurfaceState*)GetWindowLongPtr(hwnd,GWLP_USERDATA);
 	if(msg==WM_NCCREATE){CREATESTRUCT *cs=(CREATESTRUCT*)lp;s=(SurfaceState*)cs->lpCreateParams;SetWindowLongPtr(hwnd,GWLP_USERDATA,(LONG_PTR)s);}
+	if(s&&s->context&&(msg==WM_CAPTURECHANGED||msg==WM_CANCELMODE)){s->gizmoDragging=false;nk_input_button(s->context,NK_BUTTON_LEFT,0,0,0);nk_input_button(s->context,NK_BUTTON_RIGHT,0,0,0);nk_input_button(s->context,NK_BUTTON_MIDDLE,0,0,0);}
 	if(msg==WM_LBUTTONDOWN) SetFocus(hwnd);
 	if(s&&s->context){if(nk_d3d12_handle_event(hwnd,msg,wp,lp)) return 0;}
 	switch(msg){

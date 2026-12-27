@@ -441,7 +441,8 @@ int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 	}else{
 		SetCurrentDirectory( (prefs.homeDir+"/samples").c_str() );
 	}
-	helpHome();
+	// The editor opens on the permanent Viewport workspace. Help remains
+	// available from the Help menu instead of occupying the first document tab.
 
 	nuklearSurface=CreateNuklearSurface(GetSafeHwnd(),this);
 	if(nuklearSurface){

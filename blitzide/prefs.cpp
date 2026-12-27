@@ -22,6 +22,7 @@ void Prefs::open(){
 	setDefault();
 
 	bool prg_windowed;
+	bool hasWindowStartupMode=false;
 
 	ifstream in( (homeDir+"/cfg/blitzide.prefs").c_str() );
 	if( !in.good() ) return;
@@ -34,6 +35,7 @@ void Prefs::open(){
 		else if( t=="prg_lastbuild" ) getline( in,prg_lastbuild );
 		else if( t=="prg_windowed" ) in>>prg_windowed;
 		else if( t=="win_maximized" ) in>>win_maximized;
+		else if( t=="window_startup_mode" ){int mode=0;in>>mode;hasWindowStartupMode=mode>=1;}
 		else if( t=="win_notoolbar" ) in>>win_notoolbar;
 		else if( t=="win_rect" ){
 			in>>win_rect.left;in>>win_rect.top;
@@ -97,6 +99,9 @@ void Prefs::open(){
 			extraPrefsLines.push_back( t+"\t"+remainder );
 		}
 	}
+	// Existing preference files predate the editor workspace and used a small
+	// window as their default. Promote them once to the new maximized startup.
+	if(!hasWindowStartupMode)win_maximized=true;
 	// DX7 is currently unavailable. Normalize old and explicit DX7 preferences
 	// to DX12 so the IDE never launches a game with the disabled renderer.
 	if( !rendererExplicit || renderer!="directx12" )
@@ -119,6 +124,7 @@ void Prefs::close(){
 	out<<"prg_debug\t"<<prg_debug<<endl;
 	out<<"prg_lastbuild\t"<<prg_lastbuild<<endl;
 	out<<"win_maximized\t"<<win_maximized<<endl;
+	out<<"window_startup_mode\t1"<<endl;
 	out<<"win_notoolbar\t"<<win_notoolbar<<endl;
 	out<<"win_rect\t"<<win_rect.left<<' '<<win_rect.top<<' '<<win_rect.right<<' '<<win_rect.bottom<<endl;
 	out<<"font_editor\t"<<font_editor<<' '<<font_editor_height<<endl;
@@ -156,7 +162,7 @@ void Prefs::setDefault(){
 
 	win_rect.left=win_rect.top=0;
 	win_rect.right=640;win_rect.bottom=480;
-	win_maximized=false;
+	win_maximized=true;
 	win_notoolbar=false;
 	font_editor="CascadiaCode";
 	font_editor_height=12;
