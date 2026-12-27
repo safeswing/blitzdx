@@ -1,4 +1,4 @@
-## BlitzDX
+## BlitzDX.
 
 Some Basic Information about BlitzDX.
 We are aiming to modernize the engine, and overrall compete in the modern engines.
