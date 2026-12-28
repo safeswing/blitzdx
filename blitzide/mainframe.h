@@ -42,6 +42,7 @@ public:
 	void clearNuklearConsole();
 	void refreshNuklearConsole();
 	void openNuklearConsoleLocation(int index);
+	bool openNuklearProjectFile(const string &file);
 	bool nuklearCloseConfirmationPending()const;
 	string nuklearCloseConfirmationText()const;
 	void resolveNuklearCloseConfirmation(int response);

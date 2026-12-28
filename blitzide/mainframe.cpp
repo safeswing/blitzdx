@@ -264,6 +264,7 @@ NuklearConsoleEntry MainFrame::nuklearConsoleEntry(int index)const{return index>
 void MainFrame::addNuklearConsoleEntry(bool warning,const string &summary,const string &details,const string &file,int line,int column){NuklearConsoleEntry entry;entry.warning=warning;entry.summary=summary;entry.details=details;entry.file=file;entry.line=line;entry.column=column;consoleEntries.push_back(entry);if(consoleEntries.size()>500)consoleEntries.erase(consoleEntries.begin());if(nuklearSurface)::InvalidateRect(nuklearSurface,0,FALSE);if(consolePane)::InvalidateRect(consolePane,0,FALSE);}
 void MainFrame::clearNuklearConsole(){consoleEntries.clear();if(nuklearSurface)::InvalidateRect(nuklearSurface,0,FALSE);if(consolePane)::InvalidateRect(consolePane,0,FALSE);}
 void MainFrame::refreshNuklearConsole(){if(nuklearSurface)::InvalidateRect(nuklearSurface,0,FALSE);if(consolePane)::InvalidateRect(consolePane,0,FALSE);}
+bool MainFrame::openNuklearProjectFile(const string &file){return open(file);}
 void MainFrame::openNuklearConsoleLocation(int index){
 	NuklearConsoleEntry entry=nuklearConsoleEntry(index);
 	if(entry.file.empty()||entry.line<1)return;
