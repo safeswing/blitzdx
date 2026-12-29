@@ -1,0 +1,5 @@
+Title: Development for Visual Editor Plan has been started
+Description: Viewport 3D, Gizmos, Inspector, attaching BB Scripts are soon to come in v27.0! Vulkan is also planned.
+v26.2 is merging to v27.0 it is no longer v26.2
+SCP Containment Breach X64 will be delayed. 
+Tags: Tech, Programming
