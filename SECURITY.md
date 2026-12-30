@@ -7,8 +7,8 @@ BlitzDX provides security updates and fixes for its latest supported stable rele
 
 | Version | Supported |
 |:---|:---:|
-| v27.0 | ✅ |
-| v26.1 | ❌ |
+| v27.0 LTS | ✅ |
+| v26.1 LTS | ✅ |
 | v26.0 | ❌ |
 | Older versions | ❌ |
 
