@@ -1,4 +1,4 @@
-## BlitzDX.
+## BlitzDX. <img src="Blitz-BlueAccent-extra-large.png" alt="image of BlitzSharp" width="300">
 
 ![Screenshot](2026_12_30_135638.png)
 
