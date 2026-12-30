@@ -27,7 +27,7 @@ BlitzDX provides security updates and fixes for its latest supported stable rele
 Only the latest supported stable release receives security updates. Users are encouraged to upgrade to the latest supported version.
 
 Every new version will make previous version unsupported. LTS does not exist or related.
-
+Alpha or Beta do not receive security updates.
 
 # BlitzDX source release (based on Blitz3D by Blitz Research).
 
