@@ -265,6 +265,15 @@ void MainFrame::addNuklearConsoleEntry(bool warning,const string &summary,const 
 void MainFrame::clearNuklearConsole(){consoleEntries.clear();if(nuklearSurface)::InvalidateRect(nuklearSurface,0,FALSE);if(consolePane)::InvalidateRect(consolePane,0,FALSE);}
 void MainFrame::refreshNuklearConsole(){if(nuklearSurface)::InvalidateRect(nuklearSurface,0,FALSE);if(consolePane)::InvalidateRect(consolePane,0,FALSE);}
 bool MainFrame::openNuklearProjectFile(const string &file){return open(file);}
+bool MainFrame::runNuklearGeneratedProgram(const string &file){
+	if(compilerBusy){setNuklearOperationStatus("Compiler is already busy");return false;}
+	DWORD attributes=GetFileAttributesA(file.c_str());
+	if(attributes==INVALID_FILE_ATTRIBUTES||(attributes&FILE_ATTRIBUTE_DIRECTORY)){showNuklearAlert("Scene Build","The generated scene source file could not be found.");return false;}
+	prefs.prg_lastbuild=file;
+	string options=" ";if(prefs.prg_debug)options+="-d ";
+	return compile(blitzCompilerPath()+" -q "+options+"\""+file+"\" "+prefs.cmd_line);
+}
+void MainFrame::saveNuklearFiles(){fileSaveAll();}
 void MainFrame::openNuklearConsoleLocation(int index){
 	NuklearConsoleEntry entry=nuklearConsoleEntry(index);
 	if(entry.file.empty()||entry.line<1)return;

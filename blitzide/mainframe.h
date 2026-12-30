@@ -43,6 +43,8 @@ public:
 	void refreshNuklearConsole();
 	void openNuklearConsoleLocation(int index);
 	bool openNuklearProjectFile(const string &file);
+	bool runNuklearGeneratedProgram(const string &file);
+	void saveNuklearFiles();
 	bool nuklearCloseConfirmationPending()const;
 	string nuklearCloseConfirmationText()const;
 	void resolveNuklearCloseConfirmation(int response);

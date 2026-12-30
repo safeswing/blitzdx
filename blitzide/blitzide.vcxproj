@@ -263,6 +263,8 @@ copy /Y "$(ProjectDir)ide_toolbar.bmp" "$(OutDir)cfg\ide_toolbar.bmp"</Command>
     <ClCompile Include="mainframe.cpp" />
     <ClCompile Include="nuklear_impl.c" />
     <ClCompile Include="nuklear_ui.cpp" />
+    <ClCompile Include="scene_builder.cpp" />
+    <ClCompile Include="scene_script_runtime.cpp" />
     <ClCompile Include="prefs.cpp" />
     <ClCompile Include="stdafx.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Create</PrecompiledHeader>
@@ -284,6 +286,7 @@ copy /Y "$(ProjectDir)ide_toolbar.bmp" "$(OutDir)cfg\ide_toolbar.bmp"</Command>
     <ClInclude Include="nuklear\nuklear_d3d12_pixel_shader.h" />
     <ClInclude Include="nuklear\nuklear_d3d12_vertex_shader.h" />
     <ClInclude Include="nuklear_ui.h" />
+    <ClInclude Include="scene_builder.h" />
     <ClInclude Include="BBRegisterDX.h" />
     <ClInclude Include="SaveBB_BAK.h" />
     <ClInclude Include="blitzide.h" />
@@ -293,6 +296,7 @@ copy /Y "$(ProjectDir)ide_toolbar.bmp" "$(OutDir)cfg\ide_toolbar.bmp"</Command>
     <ClInclude Include="libs.h" />
     <ClInclude Include="mainframe.h" />
     <ClInclude Include="prefs.h" />
+    <ClInclude Include="scene_script_runtime.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="tabber.h" />
   </ItemGroup>
