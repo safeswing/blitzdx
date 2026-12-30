@@ -14,9 +14,7 @@ such as DX12, Visual Editors, Rewriting GUI (MFC), x86 to x64, and most importan
 8. Goal: Currently we are converting Vanilla SCP:CB to match our fork engine, v27.0/1  
 
 
-# Security Policy
-
-## Supported Versions
+## Security Policy
 
 BlitzDX provides security updates and fixes for its latest supported stable release.
 
