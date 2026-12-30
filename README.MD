@@ -1,5 +1,7 @@
 ## BlitzDX.
 
+![Architecture Diagram](./images/2026_12_30_135638.png)
+
 Some Basic Information about BlitzDX.
 We are aiming to modernize the engine, and overrall compete in the modern engines.
 such as DX12, Visual Editors, Rewriting GUI (MFC), x86 to x64, and most important that i think is, BlitzBasic Language programming.
