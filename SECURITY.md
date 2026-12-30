@@ -7,12 +7,14 @@ BlitzDX provides security updates and fixes for its latest supported stable rele
 
 | Version | Supported |
 |:---|:---:|
-| v27.0 LTS | ✅ |
-| v26.1 LTS | ✅ |
+| v27.0 | ✅ |
+| v26.1 | ❌ |
 | v26.0 | ❌ |
 | Older versions | ❌ |
 
 Only the latest supported stable release receives security updates. Users are encouraged to upgrade to the latest supported version.
+
+Every new version will make previous version unsupported. LTS does not exist or related.
 
 ## Reporting a Vulnerability
 
