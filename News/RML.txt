@@ -1,4 +1,3 @@
-Title: RML-UI (2027)
-Description: Nuklear will be replaced by RML-UI in 2027. in v27.1+
-Due to unsatisfacotry reaction to Nuklear UI. it will not be supported oyu cannot switch RMLui vs Nuklear, it is RmlUI. 
+Title: Development for Visual Editor Plan has been started
+Description: Viewport 3D, Gizmos, Inspector, attaching BB Scripts are soon to come in v27.0! Vulkan is also planned.
 Tags: Tech, Programming

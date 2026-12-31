@@ -6,12 +6,54 @@
 #include "htmlhelp.h"
 #include "tabber.h"
 
+struct NuklearConsoleEntry{string summary,details,file;int line,column;bool warning;NuklearConsoleEntry():line(0),column(0),warning(false){}};
+
 class MainFrame : public CFrameWnd,public HelpListener,EditorListener,TabberListener{
 public:
 	MainFrame();
 
 	Editor *getEditor();
 	void setTitle( const string &s );
+	int nuklearTabCount()const;
+	int nuklearCurrentTab()const;
+	bool nuklearCurrentIsEditor()const;
+	string nuklearTabText(int index)const;
+	string nuklearCurrentText();
+	void nuklearSetText(const string &text,int cursor);
+	void nuklearSetSelection(int cursor,int selectionStart,int selectionEnd);
+	int nuklearTextCursor();
+	void nuklearTextSelection(int &start,int &end);
+	string nuklearFindText();
+	string nuklearReplaceText();
+	bool nuklearPerformFind(const string &text,bool matchCase,bool wholeWord,bool pointCursor);
+	bool nuklearPerformReplace(const string &text,const string &replacement,bool matchCase,bool wholeWord,bool pointCursor);
+	void nuklearApplyRenderer(const string &renderer);
+	void nuklearApplyCommandLine(const string &commandLine);
+	bool nuklearDeveloperLogin(const string &password,string &errorMessage);
+	void setNuklearOperationStatus(const string &status);
+	void showNuklearAlert(const string &title,const string &message);
+	bool nuklearAlertPending()const;
+	string nuklearAlertTitle()const;
+	string nuklearAlertMessage()const;
+	void clearNuklearAlert();
+	int nuklearConsoleCount()const;
+	NuklearConsoleEntry nuklearConsoleEntry(int index)const;
+	void addNuklearConsoleEntry(bool warning,const string &summary,const string &details,const string &file="",int line=0,int column=0);
+	void clearNuklearConsole();
+	void refreshNuklearConsole();
+	void openNuklearConsoleLocation(int index);
+	bool openNuklearProjectFile(const string &file);
+	bool runNuklearGeneratedProgram(const string &file);
+	void saveNuklearFiles();
+	bool nuklearCloseConfirmationPending()const;
+	string nuklearCloseConfirmationText()const;
+	void resolveNuklearCloseConfirmation(int response);
+	bool nuklearPublishConfirmationPending()const;
+	string nuklearStatus();
+	void nuklearSelectTab(int index);
+	void syncNuklearPane();
+	void setNuklearMenuPopup(bool open);
+	bool applyNuklearIDEOptions(bool registerAssociation,bool directSave,bool profiling,bool navigatorIcons,int backups,string &errorMessage);
 
 	DECLARE_DYNAMIC( MainFrame )
 	DECLARE_MESSAGE_MAP()
@@ -51,6 +93,9 @@ public:
 
 	afx_msg void helpHome();
 	afx_msg void helpAutodoc();
+	afx_msg void helpCredits();
+	afx_msg void helpLanguage();
+	afx_msg void helpCommands();
 	afx_msg void helpBack();
 	afx_msg void helpForward();
 	afx_msg void helpSupport();
@@ -70,6 +115,11 @@ public:
 	afx_msg void ctrlShiftTab();
 	afx_msg void escape();
 	afx_msg void OnActivate( UINT state,CWnd *other,BOOL min );
+	afx_msg LRESULT OnNuklearCloseResponse(WPARAM response,LPARAM);
+	afx_msg LRESULT OnNuklearPublishResponse(WPARAM response,LPARAM);
+	afx_msg LRESULT OnNuklearLayoutSync(WPARAM,LPARAM);
+	afx_msg LRESULT OnNuklearTabSelect(WPARAM index,LPARAM);
+	afx_msg BOOL OnCopyData(CWnd *sender,COPYDATASTRUCT *data);
 
 private:
 	Tabber tabber;
@@ -88,15 +138,25 @@ private:
 	Editor *getEditor( int index );
 
 	bool exit_flag;
+	HWND nuklearSurface;
+	HWND consolePane;
+	bool nuklearMenuPopup;
+	bool compilerBusy,nuklearAlertOpen;
+	bool closeConfirmOpen,pendingExit,pendingCloseAll;
+	bool publishConfirmOpen;
+	int closeConfirmIndex;
+	string operationStatus,alertTitle,alertMessage;
+	vector<NuklearConsoleEntry> consoleEntries;
 
 	void insertRecent( const string &f );
 	void applyNavigatorToolbarStyle();
 	void newed( const string &t );
 	bool open( const string &f );
 	bool close( int n );
+	void closeNow( int n );
 	bool save( int n );
 
-	void compile( const string &cmd );
+	bool compile( const string &cmd );
 	void build( bool exec,bool publish );
 
 	//editorlistener

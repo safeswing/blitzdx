@@ -59,13 +59,18 @@ void DeclSeqNode::transdata( Codegen *g ){
 ////////////////////////////
 void VarDeclNode::proto( DeclSeq *d,Environ *e ){
 
-	Type *ty=tagType( tag,e );
-	if( !ty ) ty=Type::int_type;
+	const bool inferType=tag=="?";
+	const bool inferField=(kind&DECL_FIELD) && inferType;
+	Type *ty=inferType ? 0 : tagType( tag,e );
+	if( !ty && !inferType ) ty=Type::int_type;
 	ConstType *defType=0;
 
 	if( expr ){
 		expr=expr->semant( e );
-		expr=expr->castTo( ty,e );
+		const bool inferNativePointer=tag.empty() &&
+			expr->sem_type==Type::native_pointer_type && (kind&(DECL_LOCAL|DECL_GLOBAL));
+		if( inferType || inferNativePointer ) ty=expr->sem_type;
+		else expr=expr->castTo( ty,e );
 		if( constant || (kind&DECL_PARAM) ){
 			ConstNode *c=expr->constNode();
 			if( !c ) ex( "Expression must be constant" );
@@ -79,7 +84,17 @@ void VarDeclNode::proto( DeclSeq *d,Environ *e ){
 		if( kind&DECL_PARAM ){
 			defType=ty->constType();ty=defType->valueType;
 		}
-	}else if( constant ) ex( "Constants must be initialized" );
+		if( kind&DECL_FIELD ){
+			ConstNode *c=expr->constNode();
+			if( !c ) ex( "Field initializer must be constant" );
+			if( ty==Type::int_type ) defType=d_new ConstType( c->intValue() );
+			else if( ty==Type::float_type ) defType=d_new ConstType( c->floatValue() );
+			else if( ty==Type::null_type ) defType=d_new ConstType();
+			else defType=d_new ConstType( c->stringValue() );
+			e->types.push_back( defType );
+		}
+	}else if( constant || (inferType && !inferField) ) ex( "This declaration requires an initializer" );
+	else if( inferField ) ty=Type::inferred_type;
 
 	sem_type=ty;
 	Decl *decl=d->insertDecl( ident,ty,kind,defType );
@@ -94,7 +109,8 @@ void VarDeclNode::translate( Codegen *g ){
 	if( kind & DECL_GLOBAL ){
 #ifdef _WIN64
 		if( sem_type && (sem_type==Type::string_type || sem_type==Type::null_type ||
-			sem_type->structType() || sem_type->vectorType()) ){
+			sem_type==Type::native_pointer_type ||
+			sem_type->structType() || sem_type->vectorType() || sem_type->listType()) ){
 			g->align_data( 8 );
 			g->p_data( "0","_v"+ident );
 		}else if( sem_type==Type::int_type ){
@@ -112,7 +128,7 @@ void VarDeclNode::translate( Codegen *g ){
 		g->i_data( 0,"_v"+ident );
 #endif
 	}
-	if( expr ) g->code( sem_var->store( g,expr->translate( g ) ) );
+	if( expr && !(kind&DECL_FIELD) ) g->code( sem_var->store( g,expr->translate( g ) ) );
 }
 
 //////////////////////////
@@ -154,8 +170,8 @@ void FuncDeclNode::translate( Codegen *g ){
 	for( int p=0;p<sem_type->params->size();++p ){
 		Type *type=sem_type->params->decls[p]->type;
 		if( type==Type::float_type ) parameterKinds.push_back( TVK_FLOAT32 );
-		else if( type==Type::string_type || type==Type::null_type ||
-			type->structType() || type->vectorType() ) parameterKinds.push_back( TVK_POINTER );
+		else if( type==Type::string_type || type==Type::null_type || type==Type::native_pointer_type ||
+			type->structType() || type->vectorType() || type->listType() ) parameterKinds.push_back( TVK_POINTER );
 		else parameterKinds.push_back( TVK_INT32 );
 	}
 
@@ -163,7 +179,8 @@ void FuncDeclNode::translate( Codegen *g ){
 	TNodeValueKind returnKind = TVK_INT32;
 	if( sem_type->returnType==Type::float_type ) returnKind=TVK_FLOAT32;
 	else if( sem_type->returnType==Type::string_type || sem_type->returnType==Type::null_type ||
-		sem_type->returnType->structType() || sem_type->returnType->vectorType() ) returnKind=TVK_POINTER;
+		sem_type->returnType==Type::native_pointer_type ||
+		sem_type->returnType->structType() || sem_type->returnType->vectorType() || sem_type->returnType->listType() ) returnKind=TVK_POINTER;
 	g->enter( "_f"+ident,size,parameterKinds,returnKind );
 
 	//initialize locals
@@ -258,6 +275,7 @@ void StructDeclNode::translate( Codegen *g ){
 		if( type==Type::int_type ) t="__bbIntType";
 		else if( type==Type::float_type ) t="__bbFltType";
 		else if( type==Type::string_type ) t="__bbStrType";
+		else if( type==Type::native_pointer_type || type==Type::inferred_type ) t="__bbIntType";
 		else if( StructType *s=type->structType() ) t="_t"+s->ident;
 		else if( VectorType *v=type->vectorType() ) t=v->label;
 		g->p_data( t );

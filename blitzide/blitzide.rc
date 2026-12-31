@@ -170,7 +170,7 @@ STYLE DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_VISIBLE | WS_CAPTION
 CAPTION "Compiling"
 FONT 8, "MS Sans Serif"
 BEGIN
-    LTEXT           "Compiling Blitz Basic Program...",IDC_STATIC,36,13,99,8
+    LTEXT           "Compiling BlitzSharp Program...",IDC_STATIC,36,13,99,8
     CONTROL         "Progress2",IDC_COMPILEPROGRESS,"msctls_progress32",
                     WS_BORDER,28,31,134,14
 END
@@ -331,7 +331,7 @@ IDB_BITMAP1             BITMAP  DISCARDABLE     "IDE (logo, no code) 32.ico"
 
 STRINGTABLE DISCARDABLE 
 BEGIN
-    IDR_MAINFRAME           "Blitz Basic"
+    IDR_MAINFRAME           "BlitzSharp"
 END
 
 STRINGTABLE DISCARDABLE 
@@ -387,12 +387,12 @@ END
 
 STRINGTABLE DISCARDABLE 
 BEGIN
-    AFX_IDS_APP_TITLE       "Blitz Basic"
+    AFX_IDS_APP_TITLE       "BlitzSharp"
 END
 
 STRINGTABLE DISCARDABLE 
 BEGIN
-    IDR_DEBUGFRAME          "Blitz Basic Debugger"
+    IDR_DEBUGFRAME          "BlitzSharp Debugger"
 END
 
 #endif    // English (U.S.) resources

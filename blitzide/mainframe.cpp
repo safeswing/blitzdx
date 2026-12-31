@@ -2,12 +2,11 @@
 #include "stdafx.h"
 #include "resource.h"
 #include "mainframe.h"
-#include "about.h"
 #include "blitzide.h"
 #include "libs.h"
 #include "BBRegisterDX.h"
-#include "BlitzIDEOptions.h"
 #include "SaveBB_BAK.h"
+#include "nuklear_ui.h"
 
 #include <afxcmn.h>
 #include <mmsystem.h>
@@ -17,17 +16,6 @@
 #include <winreg.h>
 
 #define ID_DEVELOPER_ACCESS       45101
-#define IDD_EASTER_NOTICE        45201
-#define IDD_DEV_ACCESS_LOGIN     45202
-#define IDD_DEV_ACCESS_PANEL     45203
-#define IDC_EASTER_MESSAGE       45301
-#define IDC_EASTER_DONTSHOW      45302
-#define IDC_DEV_PASSWORD         45303
-#define IDC_DEV_TRIGGER_HALLOWEEN 45310
-#define IDC_DEV_TRIGGER_XMAS     45311
-#define IDC_DEV_TRIGGER_BIRTHDAY 45312
-#define IDC_DEV_TRIGGER_MAV      45313
-#define IDC_DEV_TRIGGER_MARK     45314
 
 IMPLEMENT_DYNAMIC( MainFrame,CFrameWnd )
 BEGIN_MESSAGE_MAP( MainFrame,CFrameWnd )
@@ -37,6 +25,11 @@ BEGIN_MESSAGE_MAP( MainFrame,CFrameWnd )
 	ON_WM_ERASEBKGND()
 	ON_WM_SIZE()
 	ON_WM_ACTIVATE()
+	ON_MESSAGE( WM_NUKLEAR_CLOSE_RESPONSE,OnNuklearCloseResponse )
+	ON_MESSAGE( WM_NUKLEAR_PUBLISH_RESPONSE,OnNuklearPublishResponse )
+	ON_MESSAGE( WM_NUKLEAR_LAYOUT_SYNC,OnNuklearLayoutSync )
+	ON_MESSAGE( WM_NUKLEAR_TAB_SELECT,OnNuklearTabSelect )
+	ON_WM_COPYDATA()
 
 	ON_COMMAND( ID_NEW,fileNew )
 	ON_COMMAND( ID_OPEN,fileOpen )
@@ -68,6 +61,10 @@ BEGIN_MESSAGE_MAP( MainFrame,CFrameWnd )
 	ON_COMMAND( ID_DEBUG,programDebug )
 
 	ON_COMMAND( ID_HOME,helpHome )
+	ON_COMMAND( ID_AUTODOC,helpAutodoc )
+	ON_COMMAND( ID_HELP_CREDITS,helpCredits )
+	ON_COMMAND( ID_HELP_LANGUAGE,helpLanguage )
+	ON_COMMAND( ID_HELP_COMMANDS,helpCommands )
 	ON_COMMAND( ID_BACK,helpBack )
 	ON_COMMAND( ID_FORWARD,helpForward )
 	ON_COMMAND( ID_ABOUT,helpAbout )
@@ -201,157 +198,188 @@ static void gxWriteQword(const char *name,ULONGLONG value){
     gxWriteRegistryValue(name,REG_QWORD,&value,sizeof(value));
 }
 
-class SeasonalNoticeDialog : public CDialog{
-public:
-    SeasonalNoticeDialog(CWnd *parent,const char *title,const char *message,const char *button,
-                         bool showDoNotShow):
-        CDialog(IDD_EASTER_NOTICE,parent),titleText(title),messageText(message),buttonText(button),
-        showDoNotShowAgain(showDoNotShow),doNotShowAgain(false){}
-
-    BOOL OnInitDialog(){
-        CDialog::OnInitDialog();
-        SetWindowText(titleText.c_str());
-        if(GetDlgItem(IDC_EASTER_MESSAGE)) GetDlgItem(IDC_EASTER_MESSAGE)->SetWindowText(messageText.c_str());
-        if(GetDlgItem(IDOK)) GetDlgItem(IDOK)->SetWindowText(buttonText.c_str());
-        if(GetDlgItem(IDC_EASTER_DONTSHOW))
-            GetDlgItem(IDC_EASTER_DONTSHOW)->ShowWindow(showDoNotShowAgain?SW_SHOW:SW_HIDE);
-        return TRUE;
-    }
-
-    void OnOK(){
-        doNotShowAgain=showDoNotShowAgain && IsDlgButtonChecked(IDC_EASTER_DONTSHOW)==BST_CHECKED;
-        CDialog::OnOK();
-    }
-
-    bool getDoNotShowAgain()const{ return doNotShowAgain; }
-
-private:
-    string titleText,messageText,buttonText;
-    bool showDoNotShowAgain,doNotShowAgain;
-};
-
-static void gxShowSeasonalNotice(CWnd *parent,const char *title,const char *message,const char *button,
-                                 bool showDoNotShow,const char *suppressionKey,DWORD year){
-    SeasonalNoticeDialog dialog(parent,title,message,button,showDoNotShow);
-    dialog.DoModal();
-    if(suppressionKey && dialog.getDoNotShowAgain()) gxWriteDword(suppressionKey,year);
+MainFrame::MainFrame():exit_flag(false),nuklearSurface(0),consolePane(0),nuklearMenuPopup(false),compilerBusy(false),nuklearAlertOpen(false),closeConfirmOpen(false),pendingExit(false),pendingCloseAll(false),publishConfirmOpen(false),closeConfirmIndex(-1){
 }
 
-class DeveloperAccessLoginDialog : public CDialog{
-public:
-    DeveloperAccessLoginDialog(CWnd *parent):CDialog(IDD_DEV_ACCESS_LOGIN,parent),authorized(false){}
-    BOOL OnInitDialog(){
-        CDialog::OnInitDialog();
-        if(GetDlgItem(IDC_DEV_PASSWORD)) GetDlgItem(IDC_DEV_PASSWORD)->SetFocus();
-        return FALSE;
-    }
-    void OnOK(){
-        CString entered;
-        GetDlgItemText(IDC_DEV_PASSWORD,entered);
-        if(entered.Compare(CString(GX_DEV_PASSWORD))==0){
-            authorized=true;
-            gxWriteDword("FailedAttempts",0);
-            gxWriteQword("LockoutUntilUtc",0);
-            CDialog::OnOK();
-            return;
-        }
-        DWORD failures=gxReadDword("FailedAttempts",0)+1;
-        if(failures>=3){
-            gxWriteDword("FailedAttempts",0);
-            gxWriteQword("LockoutUntilUtc",gxUtcClockSeconds()+86400ULL);
-            AfxMessageBox("Three incorrect attempts. Developer Access is locked for 24 hours.",MB_ICONWARNING|MB_OK);
-            CDialog::OnCancel();
-            return;
-        }
-        gxWriteDword("FailedAttempts",failures);
-        AfxMessageBox("Incorrect password.",MB_ICONERROR|MB_OK);
-        SetDlgItemText(IDC_DEV_PASSWORD,"");
-        if(GetDlgItem(IDC_DEV_PASSWORD)) GetDlgItem(IDC_DEV_PASSWORD)->SetFocus();
-    }
-    bool isAuthorized()const{ return authorized; }
-private:
-    bool authorized;
-};
+int MainFrame::nuklearTabCount()const{
+	return tabber.size();
+}
+int MainFrame::nuklearCurrentTab()const{
+	return tabber.getCurrent();
+}
+bool MainFrame::nuklearCurrentIsEditor()const{return const_cast<MainFrame*>(this)->getEditor()!=0;}
+string MainFrame::nuklearTabText(int index)const{
+	return tabber.getTabText(index);
+}
+string MainFrame::nuklearCurrentText(){
+	Editor *editor=getEditor();
+	return editor ? editor->getPlainText() : string();
+}
+void MainFrame::nuklearSetText(const string &text,int cursor){
+	Editor *editor=getEditor();
+	if(editor) editor->setPlainText(text,cursor,cursor,cursor);
+}
+void MainFrame::nuklearSetSelection(int cursor,int selectionStart,int selectionEnd){Editor *editor=getEditor();if(editor)editor->setTextSelection(cursor,selectionStart,selectionEnd);}
+int MainFrame::nuklearTextCursor(){Editor *editor=getEditor();return editor?editor->getTextCursor():0;}
+void MainFrame::nuklearTextSelection(int &start,int &end){Editor *editor=getEditor();if(editor)editor->getTextSelection(start,end);else start=end=0;}
+string MainFrame::nuklearFindText(){Editor *editor=getEditor();return editor?editor->getFindText():string();}
+string MainFrame::nuklearReplaceText(){Editor *editor=getEditor();return editor?editor->getReplaceText():string();}
+bool MainFrame::nuklearPerformFind(const string &text,bool matchCase,bool wholeWord,bool pointCursor){Editor *editor=getEditor();if(!editor)return false;bool found=editor->performFind(text,matchCase,wholeWord,pointCursor,true,false);if(found){int a=0,b=0;editor->getTextSelection(a,b);nuklearSetSelection(b,a,b);syncNuklearPane();}return found;}
+bool MainFrame::nuklearPerformReplace(const string &text,const string &replacement,bool matchCase,bool wholeWord,bool pointCursor){Editor *editor=getEditor();if(!editor)return false;bool replaced=editor->performReplaceNext(text,replacement,matchCase,wholeWord,pointCursor,false);if(replaced){int a=0,b=0;editor->getTextSelection(a,b);nuklearSetSelection(b,a,b);syncNuklearPane();}return replaced;}
+void MainFrame::nuklearApplyRenderer(const string &){prefs.renderer="directx12";prefs.rendererExplicit=true;WINDOWPLACEMENT wp={sizeof(wp)};if(GetWindowPlacement(&wp)){prefs.win_rect=wp.rcNormalPosition;prefs.win_maximized=(wp.showCmd==SW_SHOWMAXIMIZED);}prefs.close();}
+void MainFrame::nuklearApplyCommandLine(const string &commandLine){prefs.cmd_line=commandLine;prefs.close();}
+void MainFrame::setNuklearOperationStatus(const string &status){operationStatus=status;}
+void MainFrame::showNuklearAlert(const string &title,const string &message){alertTitle=title;alertMessage=message;nuklearAlertOpen=true;}
+bool MainFrame::nuklearAlertPending()const{return nuklearAlertOpen;}
+string MainFrame::nuklearAlertTitle()const{return alertTitle;}
+string MainFrame::nuklearAlertMessage()const{return alertMessage;}
+void MainFrame::clearNuklearAlert(){nuklearAlertOpen=false;alertTitle.clear();alertMessage.clear();}
+bool MainFrame::nuklearCloseConfirmationPending()const{return closeConfirmOpen;}
+string MainFrame::nuklearCloseConfirmationText()const{Editor *editor=const_cast<MainFrame*>(this)->getEditor(closeConfirmIndex);return editor?"Save changes to "+getFile(editor->getName())+" before closing?":"Save changes before closing?";}
+void MainFrame::resolveNuklearCloseConfirmation(int response){
+	if(!closeConfirmOpen)return;
+	int target=closeConfirmIndex;bool closeAll=pendingCloseAll,exitAfter=pendingExit;
+	closeConfirmOpen=false;closeConfirmIndex=-1;pendingCloseAll=false;
+	if(response==0){pendingExit=false;return;}
+	if(response==1&&!save(target)){pendingExit=false;return;}
+	closeNow(target);
+	if(exitAfter){pendingExit=true;PostMessage(WM_CLOSE);}
+	else if(closeAll)fileCloseAll();
+}
+LRESULT MainFrame::OnNuklearCloseResponse(WPARAM response,LPARAM){resolveNuklearCloseConfirmation((int)response);return 0;}
+bool MainFrame::nuklearPublishConfirmationPending()const{return publishConfirmOpen;}
+LRESULT MainFrame::OnNuklearPublishResponse(WPARAM response,LPARAM){publishConfirmOpen=false;if(response)build(false,true);return 0;}
+bool MainFrame::nuklearDeveloperLogin(const string &password,string &errorMessage){
+	ULONGLONG now=gxUtcClockSeconds(),lockoutUntil=gxReadQword("LockoutUntilUtc",0);
+	if(lockoutUntil>now){char message[160];sprintf(message,"Access is locked for about %I64u more hour(s).",(lockoutUntil-now+3599ULL)/3600ULL);errorMessage=message;return false;}
+	if(lockoutUntil)gxWriteQword("LockoutUntilUtc",0);
+	if(password==GX_DEV_PASSWORD){gxWriteDword("FailedAttempts",0);gxWriteQword("LockoutUntilUtc",0);errorMessage.clear();return true;}
+	DWORD failures=gxReadDword("FailedAttempts",0)+1;
+	if(failures>=3){gxWriteDword("FailedAttempts",0);gxWriteQword("LockoutUntilUtc",now+86400ULL);errorMessage="Three incorrect attempts. Developer access is locked for 24 hours.";return false;}
+	gxWriteDword("FailedAttempts",failures);errorMessage="Incorrect access code.";return false;
+}
+string MainFrame::nuklearStatus(){if(!operationStatus.empty())return operationStatus;Editor *editor=getEditor();if(!editor)return getHelp()?"BlitzDX Help":"Ready";int row,col;editor->getCursor(&row,&col);char status[96];sprintf(status,"Line %d, Column %d%s",row+1,col+1,editor->getModified()?"  Modified":"");return status;}
+int MainFrame::nuklearConsoleCount()const{return (int)consoleEntries.size();}
+NuklearConsoleEntry MainFrame::nuklearConsoleEntry(int index)const{return index>=0&&index<(int)consoleEntries.size()?consoleEntries[index]:NuklearConsoleEntry();}
+void MainFrame::addNuklearConsoleEntry(bool warning,const string &summary,const string &details,const string &file,int line,int column){NuklearConsoleEntry entry;entry.warning=warning;entry.summary=summary;entry.details=details;entry.file=file;entry.line=line;entry.column=column;consoleEntries.push_back(entry);if(consoleEntries.size()>500)consoleEntries.erase(consoleEntries.begin());if(nuklearSurface)::InvalidateRect(nuklearSurface,0,FALSE);if(consolePane)::InvalidateRect(consolePane,0,FALSE);}
+void MainFrame::clearNuklearConsole(){consoleEntries.clear();if(nuklearSurface)::InvalidateRect(nuklearSurface,0,FALSE);if(consolePane)::InvalidateRect(consolePane,0,FALSE);}
+void MainFrame::refreshNuklearConsole(){if(nuklearSurface)::InvalidateRect(nuklearSurface,0,FALSE);if(consolePane)::InvalidateRect(consolePane,0,FALSE);}
+bool MainFrame::openNuklearProjectFile(const string &file){return open(file);}
+bool MainFrame::runNuklearGeneratedProgram(const string &file){
+	if(compilerBusy){setNuklearOperationStatus("Compiler is already busy");return false;}
+	DWORD attributes=GetFileAttributesA(file.c_str());
+	if(attributes==INVALID_FILE_ATTRIBUTES||(attributes&FILE_ATTRIBUTE_DIRECTORY)){showNuklearAlert("Scene Build","The generated scene source file could not be found.");return false;}
+	prefs.prg_lastbuild=file;
+	string options=" ";if(prefs.prg_debug)options+="-d ";
+	return compile(blitzCompilerPath()+" -q "+options+"\""+file+"\" "+prefs.cmd_line);
+}
+void MainFrame::saveNuklearFiles(){fileSaveAll();}
+void MainFrame::openNuklearConsoleLocation(int index){
+	NuklearConsoleEntry entry=nuklearConsoleEntry(index);
+	if(entry.file.empty()||entry.line<1)return;
 
-class DeveloperAccessPanelDialog : public CDialog{
-public:
-    DeveloperAccessPanelDialog(CWnd *parent):CDialog(IDD_DEV_ACCESS_PANEL,parent){}
+	Editor *editor=getEditor();
+	const size_t slash=entry.file.find_last_of("\\/");
+	const char *base=entry.file.c_str()+(slash==string::npos?0:slash+1);
+	// Unsaved source is compiled through the IDE's temporary tmp.bb file. Keep
+	// the diagnostic attached to the editor that produced it instead of trying
+	// to open that short-lived file as a second document.
+	bool useCurrentEditor=_stricmp(base,"tmp.bb")==0&&editor!=0;
+	if(!useCurrentEditor){
+		DWORD attributes=GetFileAttributesA(entry.file.c_str());
+		if(attributes==INVALID_FILE_ATTRIBUTES||(attributes&FILE_ATTRIBUTE_DIRECTORY))return;
+		if(!editor||_stricmp(editor->getName().c_str(),entry.file.c_str())!=0){
+			if(!open(entry.file))return;
+			editor=getEditor();
+		}
+	}
+	if(!editor)return;
 
-    afx_msg void triggerHalloween(){
-        gxShowSeasonalNotice(this,"Happy Halloween Everyone!","Happy Halloween to everyone!","Yes!",true,0,0);
-    }
-    afx_msg void triggerChristmas(){
-        gxShowSeasonalNotice(this,"Merry Christmas","Merry Christmas everyone!","Yes!",true,0,0);
-    }
-    afx_msg void triggerDeveloperBirthday(){
-        gxShowSeasonalNotice(this,"Developer Birthday!","This day is lead developers birthday!","Ok",false,0,0);
-    }
-    afx_msg void triggerMavJoke(){
-        // This is a harmless simulated achievement notice. It never causes an AV.
-        gxShowSeasonalNotice(this,"NNN","I think, NNN means Achivement for seeing no Memory Access Violation through out the month. if you did, thats unfortunate!","Huh?",false,0,0);
-    }
-    afx_msg void triggerMarkBirthday(){
-        gxShowSeasonalNotice(this,"Mark's Birthday","Happy birthday to Mark Silby","Okay!",false,0,0);
-    }
-
-    DECLARE_MESSAGE_MAP()
-};
-
-BEGIN_MESSAGE_MAP(DeveloperAccessPanelDialog,CDialog)
-    ON_BN_CLICKED(IDC_DEV_TRIGGER_HALLOWEEN,triggerHalloween)
-    ON_BN_CLICKED(IDC_DEV_TRIGGER_XMAS,triggerChristmas)
-    ON_BN_CLICKED(IDC_DEV_TRIGGER_BIRTHDAY,triggerDeveloperBirthday)
-    ON_BN_CLICKED(IDC_DEV_TRIGGER_MAV,triggerMavJoke)
-    ON_BN_CLICKED(IDC_DEV_TRIGGER_MARK,triggerMarkBirthday)
-END_MESSAGE_MAP()
-
-static void gxShowDeveloperAccess(CWnd *parent){
-    const ULONGLONG now=gxUtcClockSeconds();
-    const ULONGLONG lockoutUntil=gxReadQword("LockoutUntilUtc",0);
-    if(lockoutUntil>now){
-        ULONGLONG secondsLeft=lockoutUntil-now;
-        ULONGLONG hoursLeft=(secondsLeft+3599ULL)/3600ULL;
-        char message[160];
-        sprintf(message,"Developer Access is locked. Try again in about %I64u hour(s).",hoursLeft);
-        AfxMessageBox(message,MB_ICONWARNING|MB_OK);
-        return;
-    }
-    if(lockoutUntil) gxWriteQword("LockoutUntilUtc",0);
-
-    DeveloperAccessLoginDialog login(parent);
-    if(login.DoModal()!=IDOK || !login.isAuthorized()) return;
-    DeveloperAccessPanelDialog panel(parent);
-    panel.DoModal();
+	string text=nuklearCurrentText();
+	size_t start=0;
+	for(int row=1;row<entry.line&&start<text.size();++row){
+		size_t next=text.find('\n',start);
+		if(next==string::npos){start=text.size();break;}
+		start=next+1;
+	}
+	size_t end=text.find('\n',start);
+	if(end==string::npos)end=text.size();
+	if(end>start&&text[end-1]=='\r')--end;
+	int lineStart=(int)min(start,text.size());
+	int lineEnd=(int)min(end,text.size());
+	int cursor=min(lineEnd,lineStart+max(0,entry.column-1));
+	editor->setTextSelection(cursor,lineStart,lineEnd);
+	int currentTab=nuklearCurrentTab();
+	if(currentTab>=0&&currentTab<nuklearTabCount())nuklearSelectTab(currentTab);
+}
+BOOL MainFrame::OnCopyData(CWnd *,COPYDATASTRUCT *data){struct RuntimeDiagnostic{char message[2048];char file[MAX_PATH];int line,column;};if(!data||data->dwData!=0x42445831||!data->lpData||data->cbData<sizeof(RuntimeDiagnostic))return FALSE;RuntimeDiagnostic *report=(RuntimeDiagnostic*)data->lpData;string detail(report->message);bool warning=detail.find("Warning")!=string::npos||detail.find("warning")!=string::npos;string summary=detail.find("Memory Access Violation")!=string::npos||detail.find("Access Violation")!=string::npos?"Memory access violation":warning?"Runtime warning":"Runtime error";addNuklearConsoleEntry(warning,summary,detail,report->file,report->line,report->column);return TRUE;}
+void MainFrame::nuklearSelectTab(int index){
+	tabber.setCurrent(index);
+	syncNuklearPane();
 }
 
-static void gxShowScheduledEasterEggs(CWnd *parent){
-    SYSTEMTIME localTime;
-    GetLocalTime(&localTime);
-    const DWORD year=localTime.wYear;
-    const DWORD month=localTime.wMonth;
-    const DWORD day=localTime.wDay;
-
-    if(month==2 && day==15){
-        gxShowSeasonalNotice(parent,"Developer Birthday!","This day is lead developers birthday!","Ok",false,0,year);
-    }
-    if(month==12 && day>=1 && day<=30 && gxReadDword("ChristmasSuppressedYear",0)!=year){
-        gxShowSeasonalNotice(parent,"Merry Christmas","Merry Christmas everyone!","Yes!",true,"ChristmasSuppressedYear",year);
-    }
-    if(month==10 && day>=29 && day<=31 && gxReadDword("HalloweenSuppressedYear",0)!=year){
-        gxShowSeasonalNotice(parent,"Happy Halloween Everyone!","Happy Halloween to everyone!","Yes!",true,"HalloweenSuppressedYear",year);
-    }
-    if(month==12 && day==27){
-        gxShowSeasonalNotice(parent,"Mark's Birthday","Happy birthday to Mark Silby","Okay!",false,0,year);
-    }
-    // November has only 30 days. The requested November 31 11:00-11:59
-    // event is intentionally not assigned a replacement date.
+void MainFrame::syncNuklearPane(){
+	if(!GetSafeHwnd()) return;
+	// Keep the original MFC interface available if the D3D12/Nuklear surface
+	// could not be created. In that case the help/editor views stay hosted by
+	// the tab control and the native menu and toolbar remain usable.
+	if(!nuklearSurface){
+		if(consolePane) ResizeNuklearConsolePane(consolePane,0,0,0,false);
+		tabber.ShowWindow(SW_SHOW);
+		return;
+	}
+	CRect r;GetClientRect(&r);int top=82;int consoleHeight=min(190,max(130,r.Height()/3));int paneBottom=max(top,r.Height()-consoleHeight);HtmlHelp *activeHelp=getHelp();bool compactHelp=activeHelp!=0&&!nuklearMenuPopup;
+	for(map<CWnd*,HtmlHelp*>::iterator it=helps.begin();it!=helps.end();++it) if(it->second!=activeHelp) it->second->ShowWindow(SW_HIDE);
+	if(activeHelp&&nuklearMenuPopup){
+		// Keep the embedded browser untouched while a menu/dialog is open.
+		// The full-size Nuklear surface covers it until the popup closes.
+		if(nuklearSurface){SetNuklearCompactChrome(nuklearSurface,false);ResizeNuklearSurface(nuklearSurface,r.Width(),r.Height());}
+		if(consolePane)ResizeNuklearConsolePane(consolePane,paneBottom,r.Width(),consoleHeight,false);
+		return;
+	}
+	if(activeHelp){
+		HtmlHelp *help=activeHelp;
+		if(help->GetParent()!=this) help->SetParent(this);
+		CRect helpRect,targetRect(0,top,r.Width(),max(top,paneBottom));
+		help->GetWindowRect(&helpRect);ScreenToClient(&helpRect);
+		if(helpRect.left!=targetRect.left||helpRect.top!=targetRect.top||helpRect.right!=targetRect.right||helpRect.bottom!=targetRect.bottom) help->MoveWindow(&targetRect);
+		if(!help->IsWindowVisible()) help->ShowWindow(SW_SHOW);
+		// Keep the D3D12 swap chain at the frame's full size. Shrinking it for
+		// Help and expanding it for menus can leave the viewport out of sync.
+		if(nuklearSurface){SetNuklearCompactChrome(nuklearSurface,compactHelp);ResizeNuklearSurface(nuklearSurface,r.Width(),r.Height());}
+		if(consolePane){ResizeNuklearConsolePane(consolePane,paneBottom,r.Width(),consoleHeight,compactHelp);}
+		if(compactHelp){help->SetWindowPos(&CWnd::wndTop,0,top,r.Width(),max(0,paneBottom-top),SWP_NOACTIVATE);if(consolePane)::SetWindowPos(consolePane,HWND_TOP,0,paneBottom,r.Width(),consoleHeight,SWP_NOACTIVATE);}
+	}else{
+		if(consolePane)ResizeNuklearConsolePane(consolePane,0,r.Width(),0,false);
+		if(nuklearSurface){SetNuklearCompactChrome(nuklearSurface,false);ResizeNuklearSurface(nuklearSurface,r.Width(),r.Height());}
+	}
 }
 
-MainFrame::MainFrame():exit_flag(false){
+void MainFrame::setNuklearMenuPopup(bool open){
+	if(nuklearMenuPopup==open) return;
+	nuklearMenuPopup=open;
+	// Menu state is updated from inside the D3D12 surface's render callback.
+	// Resize/reparent native child windows after that callback has returned.
+	PostMessage(WM_NUKLEAR_LAYOUT_SYNC);
 }
+
+LRESULT MainFrame::OnNuklearLayoutSync(WPARAM,LPARAM){
+	if(nuklearMenuPopup){
+		if(nuklearSurface){
+			SetNuklearCompactChrome(nuklearSurface,false);
+			::SetWindowPos(nuklearSurface,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+		}
+		if(consolePane)::SetWindowPos(consolePane,HWND_BOTTOM,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_HIDEWINDOW);
+		return 0;
+	}
+	syncNuklearPane();
+	return 0;
+}
+LRESULT MainFrame::OnNuklearTabSelect(WPARAM index,LPARAM){nuklearSelectTab((int)index);return 0;}
 
 int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 	CFrameWnd::OnCreate( lpCreateStruct );
+	ModifyStyle(0,WS_CLIPCHILDREN);
 
 	static UINT toolbuts[]={ 
 		ID_NEW,ID_OPEN,ID_SAVE,ID_CLOSE,ID_SEPARATOR,
@@ -414,8 +442,6 @@ int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 	file->InsertMenu( 12,MF_BYPOSITION|MF_ENABLED|MF_POPUP,(UINT)menu.m_hMenu,"&Recent Files" );
 	menu.Detach();
 
-	helpHome();
-
 	trackmem( true );
 
 	if( blitzIDE.m_lpCmdLine[0] ){
@@ -425,14 +451,32 @@ int MainFrame::OnCreate( LPCREATESTRUCT lpCreateStruct ){
 	}else{
 		SetCurrentDirectory( (prefs.homeDir+"/samples").c_str() );
 	}
+	// The editor opens on the permanent Viewport workspace. Help remains
+	// available from the Help menu instead of occupying the first document tab.
+
+	nuklearSurface=CreateNuklearSurface(GetSafeHwnd(),this);
+	if(nuklearSurface){
+		consolePane=CreateNuklearConsolePane(GetSafeHwnd(),this);
+		SetPropW(GetSafeHwnd(),L"BlitzDXNuklearConsole",(HANDLE)1);
+		SetMenu(0);
+		DrawMenuBar();
+		toolBar.ShowWindow(SW_HIDE);
+		statusBar.ShowWindow(SW_HIDE);
+		tabber.ShowWindow(SW_HIDE);
+	}else{
+		OutputDebugStringA("BlitzDX IDE: D3D12 UI initialization failed; retaining the native MFC interface.\n");
+	}
+	syncNuklearPane();
 
 	// Seasonal notices are IDE-only and run after the main window is initialized.
-	gxShowScheduledEasterEggs(this);
 
 	return 0;
 }
 
 void MainFrame::OnDestroy(){
+	RemovePropW(GetSafeHwnd(),L"BlitzDXNuklearConsole");
+	if(consolePane){::DestroyWindow(consolePane);consolePane=0;}
+	if(nuklearSurface){DestroyNuklearSurface(nuklearSurface);nuklearSurface=0;}
 	trackmem( false );
 	WINDOWPLACEMENT wp={sizeof(wp)};
 	if( GetWindowPlacement( &wp ) ){
@@ -456,16 +500,18 @@ void MainFrame::setTitle( const string &s ){
 }
 
 void MainFrame::OnClose(){
+	if(closeConfirmOpen)return;
+	pendingExit=true;
 	bool exit_flag=true;
 	for( int k=tabber.size()-1;k>=0;--k ){
 		exit_flag=close( k );
 		if( !exit_flag ) break;
 	}
-	if( exit_flag ) DestroyWindow();
+	if( exit_flag ){pendingExit=false;DestroyWindow();}
 }
 
 BOOL MainFrame::OnEraseBkgnd( CDC *dc ){
-	return true;
+	CRect r;GetClientRect(&r);dc->FillSolidRect(&r,RGB(30,34,42));return TRUE;
 }
 
 void MainFrame::OnSize( UINT type,int sw,int sh ){
@@ -480,11 +526,12 @@ void MainFrame::OnSize( UINT type,int sw,int sh ){
 	}
 
 	tabber.MoveWindow( x,y,w,h );
+	syncNuklearPane();
 }
 
 static char *bbFilter=
 
-"Blitz Basic files (.bb)|*.bb|"
+"BlitzSharp files (.bb)|*.bb|"
 
 #ifdef PRO
 "Image files (.bmp,.jpg,.png,.tga,.iff,.pcx)|*.bmp;*.jpg;*.png;*.tga;*.iff;*.pcx|"
@@ -550,6 +597,7 @@ void MainFrame::currentSet( Tabber *tabber,int index ){
 		setTitle( "no file" );
 		statusBar.SetPaneText( 1,"" );
 	}
+	syncNuklearPane();
 }
 
 void MainFrame::helpOpen( HtmlHelp *help,const string &file ){
@@ -561,31 +609,31 @@ void MainFrame::helpTitleChange( HtmlHelp *help,const string &title ){
 }
 
 void MainFrame::insertRecent( const string &file ){
-	//check recent files
-	if( CMenu *list=GetMenu()->GetSubMenu(  0 )->GetSubMenu( 12 ) ){
-		vector<string>::iterator it;
-		vector<string> &f=prefs.recentFiles;
-		for( it=f.begin();it!=f.end();++it ){
-			if( tolower( *it )==tolower( file ) ) break;
+	// The modern UI removes the native menu, but recent files still need to
+	// update in preferences when a diagnostic opens a source file.
+	CMenu *list=0;
+	if(CMenu *mainMenu=GetMenu()){
+		if(CMenu *fileMenu=mainMenu->GetSubMenu(0)) list=fileMenu->GetSubMenu(12);
+	}
+	vector<string> &f=prefs.recentFiles;
+	vector<string>::iterator it;
+	for(it=f.begin();it!=f.end();++it){
+		if(tolower(*it)==tolower(file)) break;
+	}
+	if(it!=f.end()){
+		string recent=*it;
+		f.erase(it);
+		f.insert(f.begin(),recent);
+	}else{
+		if(f.size()>=10){
+			f.pop_back();
+			if(list&&list->GetMenuItemCount()>9) list->RemoveMenu(9,MF_BYPOSITION);
 		}
-		if( it!=f.end() ){
-			//move to top
-			string t=*it;
-			f.erase( it );
-			f.insert( f.begin(),t );
-		}else{
-			//insert
-			if( f.size()==10 ){
-				f.pop_back();
-				list->RemoveMenu( 9,MF_BYPOSITION );
-			}
-			f.insert( f.begin(),file );
-			list->InsertMenu( 0,MF_BYPOSITION|MF_ENABLED,333,file.c_str() );
-		}
-		//renumber menu items
-		for( int k=0;k<f.size();++k ){
-			list->ModifyMenu( k,MF_BYPOSITION|MF_ENABLED,333+k,f[k].c_str() );
-		}
+		f.insert(f.begin(),file);
+		if(list) list->InsertMenu(0,MF_BYPOSITION|MF_ENABLED,333,file.c_str());
+	}
+	if(list){
+		for(int k=0;k<(int)f.size();++k) list->ModifyMenu(k,MF_BYPOSITION|MF_ENABLED,333+k,f[k].c_str());
 	}
 }
 
@@ -620,7 +668,7 @@ bool MainFrame::open( const string &f ){
 		CFileDialog fd( true,"bb",filter.c_str(),n,bbFilter );
 		char *i_dir=strdup( file.c_str() );
 		fd.m_ofn.lpstrInitialDir=i_dir;
-		fd.m_ofn.lpstrTitle="Open Blitz Basic File...";
+		fd.m_ofn.lpstrTitle="Open BlitzSharp File...";
 		int nn=fd.DoModal();free( i_dir );
 		if( nn==IDCANCEL ) return false;
 
@@ -654,7 +702,7 @@ bool MainFrame::open( const string &f ){
 	ifstream in( file.c_str() );
 	if( !in.good() ){
 		string e="Error reading file \""+f+"\"";
-		AfxMessageBox( e.c_str(),MB_ICONWARNING );
+		showNuklearAlert("File error",e);
 		return false;
 	}
 	newed( file );
@@ -672,18 +720,17 @@ bool MainFrame::close( int n ){
 	if( Editor *e=getEditor( n ) ){
 		if( e->getModified() ){
 			tabber.setCurrent( n );
-			string t="File "+e->getName()+" has been modified!\nSave changes before closing?";
-			int rt=AfxMessageBox( t.c_str(),MB_YESNOCANCEL|MB_ICONWARNING );
-			if( rt==IDYES ) return save( n );
-			if( rt==IDCANCEL ) return false;
+			closeConfirmOpen=true;closeConfirmIndex=n;return false;
 		}
-		tabber.remove( n );
-		e->DestroyWindow();
-		editors.erase( e );
-		delete e;
 	}else if( HtmlHelp *h=getHelp( n ) ){
 	}
+	closeNow(n);
 	return true;
+}
+
+void MainFrame::closeNow(int n){
+	if(Editor *e=getEditor(n)){tabber.remove(n);e->DestroyWindow();editors.erase(e);delete e;}
+	else if(HtmlHelp *h=getHelp(n)){tabber.remove(n);h->DestroyWindow();helps.erase(h);delete h;}
 }
 
 bool MainFrame::save( int n ){
@@ -695,7 +742,7 @@ bool MainFrame::save( int n ){
 		tabber.setCurrent( n );
 		int df=OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|OFN_HIDEREADONLY|OFN_EXPLORER|OFN_OVERWRITEPROMPT;
 		CFileDialog fd( false,"bb","*.bb",df,bbFilter );
-		fd.m_ofn.lpstrTitle="Save Blitz Basic program as...";
+		fd.m_ofn.lpstrTitle="Save BlitzSharp program as...";
 		if( fd.DoModal()==IDCANCEL ) return false;
 		t=fd.GetPathName();
 		tabber.setTabText( n,getFile( t ) );
@@ -710,7 +757,7 @@ bool MainFrame::save( int n ){
 	ofstream out( t.c_str(),om );
 	if( !out.good() ){
 		string e="Error writing file \""+t+"\"";
-		AfxMessageBox( e.c_str(),MB_ICONWARNING );
+		showNuklearAlert("File error",e);
 		return false;
 	}
 	e->getText( out );
@@ -756,9 +803,11 @@ void MainFrame::fileClose(){
 }
 
 void MainFrame::fileCloseAll(){
+	pendingCloseAll=true;
 	for( int k=tabber.size()-1;k>=0;--k ){
 		if( !close( k ) ) return;
 	}
+	pendingCloseAll=false;
 }
 
 void MainFrame::fileExit(){
@@ -814,15 +863,18 @@ void MainFrame::editSelectAll(){
 }
 
 void MainFrame::editFind(){
-	if( Editor *e=getEditor() ) e->find();
+	PostNuklearCommand(nuklearSurface,ID_FIND);
 }
 
 void MainFrame::editFindNext(){
-	if( Editor *e=getEditor() ) e->findNext( true );
+	if(Editor *e=getEditor()){
+		if(e->getFindText().empty())e->find();
+		else if(!e->findNext(true))showNuklearAlert("Find","No matching text found.");
+	}
 }
 
 void MainFrame::editReplace(){
-	if( Editor *e=getEditor() ) e->replace();
+	PostNuklearCommand(nuklearSurface,ID_REPLACE);
 }
 
 static bool startProc( const string &proc,HANDLE &rd,HANDLE &process ){
@@ -878,113 +930,29 @@ static void pumpCompilerMessages( bool &quitRequested ){
 	}
 }
 
-class PDialog : public CDialog{
-public:
-	void OnOk(){}
-	void OnCancel(){}
-};
-
-class RendererDialog : public CDialog{
-public:
-    RendererDialog( const string &renderer ):CDialog( IDD_RENDERER ),selectedRenderer(renderer=="directx7" ? "directx7" : "directx12"){}
-
-    BOOL OnInitDialog(){
-        CDialog::OnInitDialog();
-        CheckRadioButton( IDC_RENDERER_DX7,IDC_RENDERER_DX12,
-            selectedRenderer=="directx12" ? IDC_RENDERER_DX12 : IDC_RENDERER_DX7 );
-        return TRUE;
-    }
-
-    afx_msg void OnDx7Selected(){
-        // Explicitly enforce a single selected renderer even if the dialog
-        // resource grouping is changed by a future UI edit.
-        CheckRadioButton( IDC_RENDERER_DX7,IDC_RENDERER_DX12,IDC_RENDERER_DX7 );
-        selectedRenderer="directx7";
-    }
-
-    afx_msg void OnDx12Selected(){
-        CheckRadioButton( IDC_RENDERER_DX7,IDC_RENDERER_DX12,IDC_RENDERER_DX12 );
-        selectedRenderer="directx12";
-    }
-
-    void OnOK(){
-        selectedRenderer=IsDlgButtonChecked( IDC_RENDERER_DX12 ) ? "directx12" : "directx7";
-        CDialog::OnOK();
-    }
-
-    const string &getRenderer() const{ return selectedRenderer; }
-
-    DECLARE_MESSAGE_MAP()
-
-private:
-    string selectedRenderer;
-};
-
-BEGIN_MESSAGE_MAP( RendererDialog,CDialog )
-    ON_BN_CLICKED( IDC_RENDERER_DX7,OnDx7Selected )
-    ON_BN_CLICKED( IDC_RENDERER_DX12,OnDx12Selected )
-END_MESSAGE_MAP()
-
 void MainFrame::settingsBlitzIDE(){
-	bool requestedAssociation=prefs.registerBBFileAssociation;
-	bool requestedDirectSave=prefs.saveDirectToBB;
-	bool requestedProfiling=prefs.debuggerProfilingEnabled;
-	bool requestedNavigatorIcons=prefs.navigatorUseIcons;
-	bool navigatorStyleChanged=false;
-	if(!ShowBlitzIDEOptions(this,prefs.registerBBFileAssociation,
-	                         prefs.saveDirectToBB,prefs.debuggerProfilingEnabled,
-	                         prefs.navigatorUseIcons,requestedAssociation,
-	                         requestedDirectSave,requestedProfiling,
-	                         requestedNavigatorIcons)) return;
+	PostNuklearCommand(nuklearSurface,ID_BLITZIDE_SETTINGS);
+}
 
+bool MainFrame::applyNuklearIDEOptions(bool requestedAssociation,bool requestedDirectSave,
+		bool requestedProfiling,bool requestedNavigatorIcons,int requestedBackups,string &errorMessage){
 	if(requestedAssociation!=prefs.registerBBFileAssociation){
-		string errorMessage;
-		bool registryOK=requestedAssociation ?
-			BBRegisterDX::Register(&errorMessage) :
-			BBRegisterDX::Unregister(&errorMessage);
-		if(!registryOK){
-			string message="BlitzDX could not update the Windows .bb file association.\n\n"+errorMessage;
-			AfxMessageBox(message.c_str(),MB_ICONWARNING|MB_OK);
-			return;
-		}
+		bool registryOK=requestedAssociation ? BBRegisterDX::Register(&errorMessage) : BBRegisterDX::Unregister(&errorMessage);
+		if(!registryOK) return false;
 	}
-
 	prefs.registerBBFileAssociation=requestedAssociation;
 	prefs.saveDirectToBB=requestedDirectSave;
 	prefs.debuggerProfilingEnabled=requestedProfiling;
-	navigatorStyleChanged=(prefs.navigatorUseIcons!=requestedNavigatorIcons);
+	bool navigatorStyleChanged=(prefs.navigatorUseIcons!=requestedNavigatorIcons);
 	prefs.navigatorUseIcons=requestedNavigatorIcons;
-	if(navigatorStyleChanged){
-		applyNavigatorToolbarStyle();
-		RecalcLayout();
-	}
+	prefs.edit_backup=max(0,min(99,requestedBackups));
+	if(navigatorStyleChanged){ applyNavigatorToolbarStyle(); RecalcLayout(); }
 	prefs.close();
+	return true;
 }
 
 void MainFrame::settingsChangeRenderer(){
-	RendererDialog dialog( prefs.renderer );
-	if( dialog.DoModal()!=IDOK ) return;
-
-	prefs.renderer=dialog.getRenderer();
-	prefs.rendererExplicit=true;
-	// Preserve the current window placement when writing preferences immediately.
-	WINDOWPLACEMENT wp={sizeof(wp)};
-	if( this->GetWindowPlacement( &wp ) ){
-		prefs.win_rect=wp.rcNormalPosition;
-		prefs.win_maximized=(wp.showCmd==SW_SHOWMAXIMIZED);
-	}
-	// Save immediately so the user's choice survives an IDE restart.
-	prefs.close();
-
-	if( prefs.renderer=="directx12" ){
-		AfxMessageBox(
-			"DirectX 12 is now the recommended renderer preference.\n\n"
-			"BlitzDX uses the native DirectX 12 scene renderer for supported, "
-			"windowed Graphics3D sessions. 2D-only programs continue to use the "
-			"DirectX 7 compatibility path. Unsupported modes or DX12 initialization "
-			"failures automatically fall back to Legacy DirectX 7.",
-			MB_ICONINFORMATION|MB_OK );
-	}
+	PostNuklearCommand(nuklearSurface,ID_CHANGE_RENDERER);
 }
 
 // Propagate the IDE renderer preference to the compiler and any game process it launches.
@@ -1002,7 +970,7 @@ public:
 				hadPrevious=true;
 			}
 		}
-		SetEnvironmentVariableA( "BLITZDX_RENDERER",renderer=="directx12" ? "directx12" : "directx7" );
+		SetEnvironmentVariableA( "BLITZDX_RENDERER","directx12" );
 		required=GetEnvironmentVariableA( "BLITZDX_ENABLE_PROFILING",0,0 );
 		if( required ){
 			vector<char> buffer( required );
@@ -1030,14 +998,12 @@ private:
 	RendererEnvironmentScope &operator=( const RendererEnvironmentScope & );
 };
 
-void MainFrame::compile( const string &cmd ){
+bool MainFrame::compile( const string &cmd ){
+	if( compilerBusy ) return false;
+	compilerBusy=true;
+	setNuklearOperationStatus("Compiling...");
 
 	RendererEnvironmentScope rendererEnvironment( prefs.renderer,prefs.debuggerProfilingEnabled );
-	CDialog compiling;
-	compiling.Create( IDD_COMPILING,this );
-
-	CProgressCtrl *cp=(CProgressCtrl*)compiling.GetDlgItem( IDC_COMPILEPROGRESS );
-	if( cp ) cp->SetStep(20);
 
 	putenv( "blitzide=1" );
 
@@ -1045,19 +1011,15 @@ void MainFrame::compile( const string &cmd ){
 	HANDLE process=0;
 	if( !startProc( cmd,rd,process ) ){
 		putenv( "blitzide" );
-		compiling.DestroyWindow();
-		AfxMessageBox( "Error launching compiler",MB_ICONWARNING|MB_OK );
-		return;
+		compilerBusy=false;setNuklearOperationStatus("Compiler launch failed");
+		addNuklearConsoleEntry(false,"Compiler could not start","Unable to launch the Blitz compiler.");
+		return false;
 	}
 
 	// Keep the IDE frame from starting another build while this compiler is
 	// active, but continue pumping messages so the frame and progress dialog
 	// can repaint and Windows does not mark the IDE as Not Responding.
-	BOOL frameWasEnabled=IsWindowEnabled();
-	EnableWindow( FALSE );
-	compiling.SetForegroundWindow();
-
-	string line,err;
+	string line,err,diagnosticFile;int diagnosticLine=0,diagnosticColumn=0;
 	bool stopReading=false;
 	bool processFinished=false;
 	bool quitRequested=false;
@@ -1133,13 +1095,7 @@ void MainFrame::compile( const string &cmd ){
 					int col2=atoi(line.substr(0,n));
 					line=line.substr(n+1);
 
-					int pos=((row1-1)<<16)|(col1-1);
-					if( !open( file ) ){
-						stopReading=true;
-						break;
-					}
-					if( Editor *e=getEditor() ) e->setCursor( pos );
-
+					diagnosticFile=file;diagnosticLine=row1;diagnosticColumn=col1;
 					err=line;
 					stopReading=true;
 					break;
@@ -1156,7 +1112,6 @@ void MainFrame::compile( const string &cmd ){
 					break;
 				}
 
-				if( cp ) cp->StepIt();
 				line="";
 			}
 
@@ -1179,14 +1134,18 @@ void MainFrame::compile( const string &cmd ){
 
 	CloseHandle( rd );
 	CloseHandle( process );
-	compiling.DestroyWindow();
-	if( frameWasEnabled ) EnableWindow( TRUE );
+	compilerBusy=false;
 	if( quitRequested ) PostQuitMessage( 0 );
 	putenv( "blitzide" );
 
-	if( !err.size() ) return;
-
-	AfxMessageBox( err.c_str(),MB_ICONWARNING|MB_OK );
+	setNuklearOperationStatus(err.empty()?"Ready":"Compile failed");
+	if(!err.empty()){
+		bool warning=err.find("warning")!=string::npos||err.find("Warning")!=string::npos;
+		string summary=warning?"Compiler warning":"Compile error";
+		if(err.find("Memory Access Violation")!=string::npos||err.find("Access Violation")!=string::npos)summary="Memory access violation";
+		addNuklearConsoleEntry(warning,summary,err,diagnosticFile,diagnosticLine,diagnosticColumn);
+	}
+	return err.empty();
 }
 
 void MainFrame::build( bool exec,bool publish ){
@@ -1239,7 +1198,7 @@ void MainFrame::build( bool exec,bool publish ){
 		ofstream out( src.c_str(),om );
 		if( !out.good() ){
 			string e="Error writing file \""+src+"\"";
-			AfxMessageBox( e.c_str(),MB_ICONWARNING );
+			showNuklearAlert("File error",e);
 			return;
 		}
 		e->getText( out );
@@ -1249,9 +1208,10 @@ void MainFrame::build( bool exec,bool publish ){
 		prefs.prg_lastbuild=e->getName();
 	}
 
-	compile( blitzCompilerPath()+" -q "+opts+" \""+src+"\" "+prefs.cmd_line );
+	bool compiled=compile( blitzCompilerPath()+" -q "+opts+" \""+src+"\" "+prefs.cmd_line );
 
 	if( !src_file.size() ) e->setName( "" );
+	if(!compiled)return;
 }
 
 void MainFrame::programExecute(){
@@ -1271,35 +1231,13 @@ void MainFrame::programCompile(){
 void MainFrame::programPublish(){
 	Editor *e=getEditor();if( !e ) return;
 	if( prefs.prg_debug ){
-		string t=
-		"You currently have the debugging feature enabled!\n\n"
-		"This will result in slower executables - continue anyway?";
-		if( MessageBox( t.c_str(),0,MB_OKCANCEL )==IDCANCEL ) return;
+		publishConfirmOpen=true;return;
 	}
 	build( false,true );
 }
 
-struct CmdLineDialog : public CDialog{
-	CmdLineDialog():CDialog( IDD_COMMANDLINE ){
-	}
-
-	BOOL OnInitDialog(){
-		CDialog::OnInitDialog();
-		SetDlgItemText( IDC_CMDLINE,prefs.cmd_line.c_str() );
-		return TRUE;
-	}
-
-	void OnOK(){
-		CString c_str;
-		GetDlgItemText( IDC_CMDLINE,c_str );
-		prefs.cmd_line=c_str;
-		CDialog::OnOK();
-	}
-};
-
 void MainFrame::programCommandLine(){
-	CmdLineDialog d;
-	d.DoModal();
+	PostNuklearCommand(nuklearSurface,ID_COMMANDLINE);
 }
 
 void MainFrame::programDebug(){
@@ -1318,6 +1256,10 @@ void MainFrame::helpAutodoc(){
 	h->Navigate( (prefs.homeDir+"/help/autodoc.html").c_str() );
 }
 
+void MainFrame::helpCredits(){HtmlHelp *h=findHelp();h->Navigate((prefs.homeDir+"/help/credits.html").c_str());}
+void MainFrame::helpLanguage(){HtmlHelp *h=findHelp();h->Navigate((prefs.homeDir+"/help/language/index.html").c_str());}
+void MainFrame::helpCommands(){HtmlHelp *h=findHelp();h->Navigate((prefs.homeDir+"/help/commands/index.htm").c_str());}
+
 void MainFrame::helpBack(){
 	if( HtmlHelp *h=findHelp() ) h->GoBack();
 }
@@ -1328,11 +1270,7 @@ void MainFrame::helpForward(){
 
 void MainFrame::helpAbout(){
 	const MSG *message=GetCurrentMessage();
-	if(message && message->message==WM_COMMAND && LOWORD(message->wParam)==ID_DEVELOPER_ACCESS){
-		gxShowDeveloperAccess(this);
-		return;
-	}
-	aboutBlitz();
+	PostNuklearCommand(nuklearSurface,message&&message->message==WM_COMMAND&&LOWORD(message->wParam)==ID_DEVELOPER_ACCESS?ID_DEVELOPER_ACCESS:ID_ABOUT);
 }
 
 void MainFrame::ctrlTab(){
@@ -1465,7 +1403,7 @@ void MainFrame::quick_Help(){
 		string url=commandURL( t );
 		if( !url.size() ){
 			string ex="Unable to open help file for \""+t+"\"";
-			AfxMessageBox( ex.c_str(),MB_ICONWARNING );
+			showNuklearAlert("Help error",ex);
 			return;
 		}
 		if( HtmlHelp *h=findHelp() ){

@@ -1,6 +1,7 @@
-## BlitzDX. <img src="Blitz-BlueAccent-extra-large.png" alt="image of BlitzSharp" width="25">
+## BlitzDX.
 
-![Screenshot](2026_12_30_170149.png)
+![Architecture Diagram](./images/2026_12_30_135638.png)
+
 
 Some Basic Information about BlitzDX.
 We are aiming to modernize the engine, and overrall compete in the modern engines.
@@ -13,25 +14,10 @@ such as DX12, Visual Editors, Rewriting GUI (MFC), x86 to x64, and most importan
 5. UI: **Nuklear** Current
 6. UI Visual: Planned to add inspector, project, viewport, hierarchy
 7. Team: Safeswing only. Unityzz testing private builds, helping some few coding and ideas.
-8. Goal: Currently we are converting Vanilla SCP:CB to match our fork engine, v27.0/1  
+8. Goal: Currently we are converting Vanilla SCP:CB to match our fork engine, v26.2. 
 
 
-## Security Policy
 
-BlitzDX provides security updates and fixes for its latest supported stable release.
-
-| Version | Supported |
-|:---|:---:|
-| v27.0 | ❔ |
-| v27.0 Alpha | ❌ |
-| v26.1 Beta | ❌ |
-| v26.0 | ❌ |
-
-Only the latest supported stable release receives security updates. Users are encouraged to upgrade to the latest supported version.
-
-> [!IMPORTANT]
-> Every new version will make previous version unsupported. LTS does not exist or related.
-Alpha or Beta do not receive security updates.
 
 # BlitzDX source release (based on Blitz3D by Blitz Research).
 

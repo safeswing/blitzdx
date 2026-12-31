@@ -119,6 +119,8 @@ void bbSetClipboardContents(BBStr* contents) {
 }
 
 void  bbDebugLog( BBStr *t ){
+	OutputDebugStringA( t->c_str() );
+	OutputDebugStringA( "\r\n" );
 	gx_runtime->debugLog( t->c_str() );
 	delete t;
 }

@@ -311,7 +311,7 @@ int _cdecl main( int argc,char *argv[] ){
 		}
 	}else if( !compileonly ){
 		void *entry=module->link( runtimeModule );
-		if( !entry ) return 0;
+		if( !entry ) err( "Unable to link generated module" );
 
 		HMODULE dbgHandle=0;
 		Debugger *debugger=0;

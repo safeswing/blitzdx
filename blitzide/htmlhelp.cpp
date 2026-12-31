@@ -33,6 +33,6 @@ void HtmlHelp::OnBeforeNavigate2( LPCTSTR url,DWORD flags,LPCTSTR target,CByteAr
 }
 
 BOOL HtmlHelp::OnEraseBkgnd( CDC *dc ){
-	return true;
+	CRect r;GetClientRect(&r);dc->FillSolidRect(&r,RGB(30,34,42));return TRUE;
 }
 

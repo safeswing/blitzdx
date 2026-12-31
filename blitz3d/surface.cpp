@@ -132,17 +132,27 @@ gxMesh *Surface::getMesh( const vector<Bone> &bones ){
 			mesh->setVertex( valid_vs,bone.coord_tform * v.coords,bone.normal_tform * v.normal,v.color,v.tex_coords );
 		}else if( v.bone_bones[1]==255 ){
 			//one bone only
-			const Bone &bone=bones[v.bone_bones[0]];
+			const Bone &bone=v.bone_bones[0]<bones.size() ? bones[v.bone_bones[0]] : bones[0];
 			mesh->setVertex( valid_vs,bone.coord_tform * v.coords,bone.normal_tform * v.normal,v.color,v.tex_coords );
 		}else{
 			const Vertex &v=vertices[valid_vs];
 			//two or more bones
 			Vector tv,tn;
+			float totalWeight=0;
 			for( int n=0;n<MAX_SURFACE_BONES;++n ){
 				if( v.bone_bones[n]==255 ) break;
-				const Bone &bone=bones[v.bone_bones[n]];
+				const Bone &bone=v.bone_bones[n]<bones.size() ? bones[v.bone_bones[n]] : bones[0];
 				tv+=bone.coord_tform * v.coords * v.bone_weights[n];
 				tn+=bone.normal_tform * v.normal * v.bone_weights[n];
+				totalWeight+=v.bone_weights[n];
+			}
+			if( totalWeight<=0.0f ){
+				const Bone &bone=bones[0];
+				tv=bone.coord_tform*v.coords;
+				tn=bone.normal_tform*v.normal;
+			}else if( totalWeight!=1.0f ){
+				tv/=totalWeight;
+				tn/=totalWeight;
 			}
 			mesh->setVertex( valid_vs,tv,tn.normalized(),v.color,v.tex_coords );
 		}
@@ -211,17 +221,27 @@ gxMesh *Surface::getMesh( const vector<Bone> &bones,gxMesh *mesh ){
 			mesh->setVertex( valid_vs,bone.coord_tform * v.coords,bone.normal_tform * v.normal,v.color,v.tex_coords );
 		}else if( v.bone_bones[1]==255 ){
 			//one bone only
-			const Bone &bone=bones[v.bone_bones[0]];
+			const Bone &bone=v.bone_bones[0]<bones.size() ? bones[v.bone_bones[0]] : bones[0];
 			mesh->setVertex( valid_vs,bone.coord_tform * v.coords,bone.normal_tform * v.normal,v.color,v.tex_coords );
 		}else{
 			const Vertex &v=vertices[valid_vs];
 			//two or more bones
 			Vector tv,tn;
+			float totalWeight=0;
 			for( int n=0;n<MAX_SURFACE_BONES;++n ){
 				if( v.bone_bones[n]==255 ) break;
-				const Bone &bone=bones[v.bone_bones[n]];
+				const Bone &bone=v.bone_bones[n]<bones.size() ? bones[v.bone_bones[n]] : bones[0];
 				tv+=bone.coord_tform * v.coords * v.bone_weights[n];
 				tn+=bone.normal_tform * v.normal * v.bone_weights[n];
+				totalWeight+=v.bone_weights[n];
+			}
+			if( totalWeight<=0.0f ){
+				const Bone &bone=bones[0];
+				tv=bone.coord_tform*v.coords;
+				tn=bone.normal_tform*v.normal;
+			}else if( totalWeight!=1.0f ){
+				tv/=totalWeight;
+				tn/=totalWeight;
 			}
 			mesh->setVertex( valid_vs,tv,tn.normalized(),v.color,v.tex_coords );
 		}

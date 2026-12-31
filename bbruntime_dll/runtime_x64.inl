@@ -19,6 +19,17 @@ static bool x64_function_table_registered = false;
 static std::map<std::string, std::uintptr_t> x64_module_symbols;
 static std::map<std::string, std::uintptr_t> x64_runtime_symbols;
 static Runtime *x64_runtime = 0;
+static const std::size_t kX64FarBranchStubSize = 13;
+
+static void x64WriteFarBranchStub(void *destination, std::uintptr_t target) {
+    std::uint8_t *bytes = static_cast<std::uint8_t *>(destination);
+    bytes[0] = 0x49; // mov r11, imm64
+    bytes[1] = 0xBB;
+    std::memcpy(bytes + 2, &target, sizeof(target));
+    bytes[10] = 0x41; // jmp r11
+    bytes[11] = 0xFF;
+    bytes[12] = 0xE3;
+}
 
 static void x64RuntimeFail(const char *message) {
     MessageBoxA(0, message, "BlitzDX x64 runtime linker", MB_OK | MB_ICONERROR | MB_TOPMOST);
@@ -146,8 +157,13 @@ static void x64LoadAndRelocateModule() {
         x64RuntimeFail("Unsupported or truncated X64.16 module header.");
     }
 
+    if (relocationCount >
+        ((std::numeric_limits<std::uint32_t>::max)() - codeSize) / kX64FarBranchStubSize)
+        x64RuntimeFail("The x64 module is too large to link.");
+    const std::uint32_t maxLinkedCodeSize = codeSize + relocationCount *
+        static_cast<std::uint32_t>(kX64FarBranchStubSize);
     std::size_t moduleAllocationSize = 0;
-    if (!blitzdx::linker::x64UnwindAllocationSize(codeSize, functionUnwindCount, &moduleAllocationSize))
+    if (!blitzdx::linker::x64UnwindAllocationSize(maxLinkedCodeSize, functionUnwindCount, &moduleAllocationSize))
         x64RuntimeFail("The x64 module unwind table exceeds the supported address range.");
     x64_module_pc = VirtualAlloc(0, moduleAllocationSize, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     if (!x64_module_pc) x64RuntimeFail("Unable to allocate executable memory for the x64 module.");
@@ -206,6 +222,7 @@ static void x64LoadAndRelocateModule() {
     }
     if (reader.remaining() != 0) x64RuntimeFail("Unexpected trailing data in the x64 module resource.");
 
+    std::size_t trampolineBytesUsed = 0;
     for (std::size_t i = 0; i < relocations.size(); ++i) {
         const X64LoadedRelocation &relocation = relocations[i];
         const std::uintptr_t target = x64FindSymbol(relocation.symbol);
@@ -215,11 +232,23 @@ static void x64LoadAndRelocateModule() {
             std::memcpy(&current, reinterpret_cast<const void *>(patchAddress), sizeof(current));
             const std::int64_t patched = static_cast<std::int64_t>(current) +
                 static_cast<std::int64_t>(target) - static_cast<std::int64_t>(patchAddress);
+            std::int64_t finalDisplacement = patched;
             if (patched < (std::numeric_limits<std::int32_t>::min)() ||
                 patched > (std::numeric_limits<std::int32_t>::max)()) {
-                x64RuntimeFail("An x64 relative relocation is outside the signed 32-bit range.");
+                const std::size_t trampolineOffset = static_cast<std::size_t>(codeSize) + trampolineBytesUsed;
+                const std::uintptr_t trampolineAddress = moduleBase + trampolineOffset;
+                const std::int64_t trampolineDisplacement = static_cast<std::int64_t>(current) +
+                    static_cast<std::int64_t>(trampolineAddress) - static_cast<std::int64_t>(patchAddress);
+                if (trampolineBytesUsed > static_cast<std::size_t>(maxLinkedCodeSize - codeSize) - kX64FarBranchStubSize ||
+                    trampolineDisplacement < (std::numeric_limits<std::int32_t>::min)() ||
+                    trampolineDisplacement > (std::numeric_limits<std::int32_t>::max)()) {
+                    x64RuntimeFail("Unable to place an x64 far-branch stub.");
+                }
+                x64WriteFarBranchStub(reinterpret_cast<void *>(trampolineAddress), target);
+                trampolineBytesUsed += kX64FarBranchStubSize;
+                finalDisplacement = trampolineDisplacement;
             }
-            const std::int32_t value = static_cast<std::int32_t>(patched);
+            const std::int32_t value = static_cast<std::int32_t>(finalDisplacement);
             std::memcpy(reinterpret_cast<void *>(patchAddress), &value, sizeof(value));
         } else {
             std::uint64_t current = 0;
@@ -229,7 +258,7 @@ static void x64LoadAndRelocateModule() {
             std::memcpy(reinterpret_cast<void *>(patchAddress), &value, sizeof(value));
         }
     }
-    if (!blitzdx::linker::x64BuildFunctionTable(x64_module_pc, codeSize,
+    if (!blitzdx::linker::x64BuildFunctionTable(x64_module_pc, maxLinkedCodeSize,
             functionUnwinds, &x64_function_table) || !x64_function_table) {
         x64RuntimeFail("Unable to construct the x64 runtime function table.");
     }
@@ -239,7 +268,7 @@ static void x64LoadAndRelocateModule() {
         x64RuntimeFail("Windows refused to register the x64 function-unwind table.");
     }
     x64_function_table_registered = true;
-    FlushInstructionCache(GetCurrentProcess(), x64_module_pc, codeSize);
+    FlushInstructionCache(GetCurrentProcess(), x64_module_pc, codeSize + trampolineBytesUsed);
 }
 
 static void x64UnloadModule() {

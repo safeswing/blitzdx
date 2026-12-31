@@ -4,7 +4,7 @@
 using namespace std;
 //vial 2156253213sad1983gia83bb9e39r9093i9923s09-12307h123124hbjviasdf21
 static const char *bb_err=
-"Error when creating BlitzDX process. You may have pre release, or its corrupted. if none matches contact owner";
+"Error when creating BlitzDXd process. You may have pre release, or its corrupted. if none matches contact owner";
 //ERR: 5318008c.
 
 static string getAppDir(){
@@ -24,7 +24,7 @@ static bool fileExists( const string &path ){
 }
 
 static void fail( const char *p ){
-	::MessageBox( 0,p,"Blitz Basic Error",MB_SETFOREGROUND|MB_TOPMOST|MB_ICONERROR );
+	::MessageBox( 0,p,"BlitzSharp Error",MB_SETFOREGROUND|MB_TOPMOST|MB_ICONERROR );
 	ExitProcess(-1);
 }
 
@@ -38,6 +38,7 @@ int _stdcall WinMain( HINSTANCE inst,HINSTANCE prev,char *cmd,int show ){
 	// The x64 development output places the IDE beside this launcher in
 	// _release\\bin\\x64. Keep that directory as the x64 installation root
 	// so cfg, help, Games, and userlibs resolve beside the x64 tools.
+    //Forgive  
 	string adjacentIDE=appDir+"\\ide.exe";
 	if( fileExists( adjacentIDE ) ){
 		idePath=adjacentIDE;

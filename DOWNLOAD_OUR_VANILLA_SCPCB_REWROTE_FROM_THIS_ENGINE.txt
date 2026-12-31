@@ -1,0 +1,7 @@
+You may know the original SCP - Containment Breach in regalis11 repo is probably gonna run into tons of errors in this forked engine.
+
+So we will also work on converting it to our forked engine, so it can run on our engine.
+ 
+After engine stabilize and there is Volumetric Fog, and more PostFX, more OOP Features. 
+
+February or January expected

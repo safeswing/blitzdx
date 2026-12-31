@@ -113,8 +113,8 @@ void Runtime::execute( void (*pc)(),const char *args,Debugger *dbg ){
 
 	trackmem( true );
 
-#ifndef _DEBUG
 	_se_translator_function old_trans=_set_se_translator( seTranslator );
+	#ifndef _DEBUG
 	_control87( _RC_NEAR|_PC_24|_EM_INVALID|_EM_ZERODIVIDE|_EM_OVERFLOW|_EM_UNDERFLOW|_EM_INEXACT|_EM_DENORMAL,0xfffff );
 #endif
 
@@ -137,8 +137,8 @@ void Runtime::execute( void (*pc)(),const char *args,Debugger *dbg ){
 
 #ifndef _DEBUG
 	_control87( _CW_DEFAULT,0xfffff );
-	_set_se_translator( old_trans );
 #endif
+	_set_se_translator( old_trans );
 }
 
 void Runtime::asyncStop(){
@@ -174,7 +174,7 @@ static map<string,int> runtime_syms;
 static Runtime *runtime;
 
 static void fail(){
-	MessageBox( 0,"Unable to run Blitz Basic module",0,0 );
+	MessageBox( 0,"Unable to run BlitzSharp module",0,0 );
 	ExitProcess(-1);
 }
 
@@ -289,7 +289,7 @@ int __stdcall bbWinMain(){
 #endif
 
 #ifdef SCHOOLS
-	MessageBox( GetDesktopWindow(),"Created with the schools version of Blitz Basic","Blitz Basic Message",MB_OK );
+	MessageBox( GetDesktopWindow(),"Created with the schools version of BlitzSharp","BlitzSharp Message",MB_OK );
 #endif
 
 	runtime=runtimeGetRuntime();

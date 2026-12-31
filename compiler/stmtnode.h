@@ -147,6 +147,20 @@ struct ForEachNode : public StmtNode{
 	void translate( Codegen *g );
 };
 
+struct ListForEachNode : public StmtNode{
+	VarNode *var;
+	ExprNode *listExpr;
+	StmtSeqNode *stmts;
+	Decl *listTempDecl,*indexTempDecl;
+	string sem_brk;
+	ListForEachNode( VarNode *v,ExprNode *l,StmtSeqNode *s,int p )
+		:var(v),listExpr(l),stmts(s),listTempDecl(0),indexTempDecl(0),nextPos(p){}
+	int nextPos;
+	~ListForEachNode(){ delete var;delete listExpr;delete stmts; }
+	void semant( Environ *e );
+	void translate( Codegen *g );
+};
+
 struct ReturnNode : public StmtNode{
 	ExprNode *expr;
 	string returnLabel;

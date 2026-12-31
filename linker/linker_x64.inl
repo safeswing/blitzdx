@@ -31,6 +31,22 @@ struct X64RelocationRecord {
 
 using blitzdx::linker::X64FunctionUnwindRecord;
 
+static const std::size_t kX64FarBranchStubSize = 13;
+
+static void x64ReportLinkError(const std::string &message) {
+    OutputDebugStringA((message + "\r\n").c_str());
+}
+
+static void x64WriteFarBranchStub(void *destination, std::uintptr_t target) {
+    std::uint8_t *bytes = static_cast<std::uint8_t *>(destination);
+    bytes[0] = 0x49; // mov r11, imm64
+    bytes[1] = 0xBB;
+    std::memcpy(bytes + 2, &target, sizeof(target));
+    bytes[10] = 0x41; // jmp r11
+    bytes[11] = 0xFF;
+    bytes[12] = 0xE3;
+}
+
 static void appendU32(std::vector<std::uint8_t> &out, std::uint32_t value) {
     out.push_back(static_cast<std::uint8_t>(value));
     out.push_back(static_cast<std::uint8_t>(value >> 8));
@@ -107,27 +123,46 @@ public:
 
     virtual void *link(Module *libs) {
         if (linked_) return executable_;
-        if (code_.empty()) return 0;
+        if (code_.empty()) {
+            x64ReportLinkError("Generated module is empty");
+            return 0;
+        }
 
+        if (relocations_.size() >
+            ((std::numeric_limits<std::uint32_t>::max)() - code_.size()) / kX64FarBranchStubSize) {
+            x64ReportLinkError("Generated x64 module is too large");
+            return 0;
+        }
+        const std::size_t maxLinkedCodeSize = code_.size() + relocations_.size() * kX64FarBranchStubSize;
         std::size_t allocationSize = 0;
         if (!blitzdx::linker::x64UnwindAllocationSize(
-                code_.size(), functionUnwinds_.size(), &allocationSize)) return 0;
+                maxLinkedCodeSize, functionUnwinds_.size(), &allocationSize)) {
+            x64ReportLinkError("Unable to size x64 unwind metadata");
+            return 0;
+        }
         executable_ = VirtualAlloc(0, allocationSize, MEM_COMMIT | MEM_RESERVE,
                                    PAGE_EXECUTE_READWRITE);
-        if (!executable_) return 0;
+        if (!executable_) {
+            x64ReportLinkError("Unable to allocate executable memory");
+            return 0;
+        }
         std::memcpy(executable_, &code_[0], code_.size());
         linked_ = true;
         if (!blitzdx::linker::x64BuildFunctionTable(executable_,
-                static_cast<std::uint32_t>(code_.size()), functionUnwinds_, &unwindTable_)) {
+                static_cast<std::uint32_t>(maxLinkedCodeSize), functionUnwinds_, &unwindTable_)) {
+            x64ReportLinkError("Invalid x64 function unwind metadata");
             VirtualFree(executable_, 0, MEM_RELEASE);
             executable_ = 0; linked_ = false; unwindTable_ = 0;
             return 0;
         }
 
+        std::size_t trampolineBytesUsed = 0;
         for (std::size_t i = 0; i < relocations_.size(); ++i) {
             const X64RelocationRecord &relocation = relocations_[i];
             std::uintptr_t target = 0;
             if (!resolveSymbol(relocation.symbol, libs, &target)) {
+                const std::string message = "Symbol '" + relocation.symbol + "' not found";
+                x64ReportLinkError(message);
                 VirtualFree(executable_, 0, MEM_RELEASE);
                 executable_ = 0;
                 linked_ = false;
@@ -137,6 +172,7 @@ public:
             const std::uintptr_t base = reinterpret_cast<std::uintptr_t>(executable_);
             if (relocation.kind == X64RelocationKind::Relative32) {
                 if (relocation.offset > code_.size() || code_.size() - relocation.offset < sizeof(std::int32_t)) {
+                    x64ReportLinkError("Invalid x64 relative relocation offset");
                     VirtualFree(executable_, 0, MEM_RELEASE);
                     executable_ = 0;
                     linked_ = false;
@@ -147,17 +183,31 @@ public:
                 std::memcpy(&current, reinterpret_cast<const void *>(patchAddress), sizeof(current));
                 const std::int64_t patched = static_cast<std::int64_t>(current) +
                     static_cast<std::int64_t>(target) - static_cast<std::int64_t>(patchAddress);
+                std::int64_t finalDisplacement = patched;
                 if (patched < (std::numeric_limits<std::int32_t>::min)() ||
                     patched > (std::numeric_limits<std::int32_t>::max)()) {
-                    VirtualFree(executable_, 0, MEM_RELEASE);
-                    executable_ = 0;
-                    linked_ = false;
-                    return 0;
+                    const std::size_t trampolineOffset = code_.size() + trampolineBytesUsed;
+                    const std::uintptr_t trampolineAddress = base + trampolineOffset;
+                    const std::int64_t trampolineDisplacement = static_cast<std::int64_t>(current) +
+                        static_cast<std::int64_t>(trampolineAddress) - static_cast<std::int64_t>(patchAddress);
+                    if (trampolineBytesUsed > maxLinkedCodeSize - code_.size() - kX64FarBranchStubSize ||
+                        trampolineDisplacement < (std::numeric_limits<std::int32_t>::min)() ||
+                        trampolineDisplacement > (std::numeric_limits<std::int32_t>::max)()) {
+                        x64ReportLinkError("Unable to place an x64 far-branch stub");
+                        VirtualFree(executable_, 0, MEM_RELEASE);
+                        executable_ = 0;
+                        linked_ = false;
+                        return 0;
+                    }
+                    x64WriteFarBranchStub(reinterpret_cast<void *>(trampolineAddress), target);
+                    trampolineBytesUsed += kX64FarBranchStubSize;
+                    finalDisplacement = trampolineDisplacement;
                 }
-                const std::int32_t value = static_cast<std::int32_t>(patched);
+                const std::int32_t value = static_cast<std::int32_t>(finalDisplacement);
                 std::memcpy(reinterpret_cast<void *>(patchAddress), &value, sizeof(value));
             } else if (relocation.kind == X64RelocationKind::Absolute64) {
                 if (relocation.offset > code_.size() || code_.size() - relocation.offset < sizeof(std::uint64_t)) {
+                    x64ReportLinkError("Invalid x64 absolute relocation offset");
                     VirtualFree(executable_, 0, MEM_RELEASE);
                     executable_ = 0;
                     linked_ = false;
@@ -169,6 +219,7 @@ public:
                     static_cast<std::uint64_t>(relocation.addend);
                 std::memcpy(reinterpret_cast<void *>(base + relocation.offset), &patched, sizeof(patched));
             } else {
+                x64ReportLinkError("Unsupported x64 relocation type");
                 VirtualFree(executable_, 0, MEM_RELEASE);
                 executable_ = 0;
                 linked_ = false;
@@ -178,13 +229,14 @@ public:
         if (unwindTable_) {
             if (!RtlAddFunctionTable(unwindTable_, static_cast<DWORD>(functionUnwinds_.size()),
                     static_cast<DWORD64>(reinterpret_cast<std::uintptr_t>(executable_)))) {
+                x64ReportLinkError("Windows rejected generated x64 unwind metadata");
                 VirtualFree(executable_, 0, MEM_RELEASE);
                 executable_ = 0; linked_ = false; unwindTable_ = 0;
                 return 0;
             }
             unwindRegistered_ = true;
         }
-        FlushInstructionCache(GetCurrentProcess(), executable_, code_.size());
+        FlushInstructionCache(GetCurrentProcess(), executable_, code_.size() + trampolineBytesUsed);
         return executable_;
     }
 

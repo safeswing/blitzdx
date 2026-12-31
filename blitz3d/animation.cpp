@@ -6,7 +6,13 @@ struct Animation::Rep{
 
 	int ref_cnt;
 
-	typedef map<int,Quat> KeyList;
+	struct Key{
+		Quat value;
+		bool step;
+		Key():step(false){}
+		Key( const Quat &value,bool step ):value(value),step(step){}
+	};
+	typedef map<int,Key> KeyList;
 
 	KeyList scale_anim,rot_anim,pos_anim;
 
@@ -25,12 +31,12 @@ struct Animation::Rep{
 		//for( next=keys.begin();next!=keys.end() && time>=next->first;++next ){}
 		next=keys.upper_bound( (int)time );
 
-		if( next==keys.begin() ) return next->second.v;
+		if( next==keys.begin() ) return next->second.value.v;
 		curr=next;--curr;
-		if( next==keys.end() ) return curr->second.v;
+		if( next==keys.end() || curr->second.step ) return curr->second.value.v;
 
 		float delta=( time-curr->first )/( next->first-curr->first );
-		return ( next->second.v-curr->second.v )*delta+curr->second.v;
+		return ( next->second.value.v-curr->second.value.v )*delta+curr->second.value.v;
 	}
 	
 	Quat getSlerpValue( const KeyList &keys,float time )const{
@@ -39,16 +45,16 @@ struct Animation::Rep{
 		//for( next=keys.begin();next!=keys.end() && time>=next->first;++next ){}
 		next=keys.upper_bound( (int)time );
 
-		if( next==keys.begin() ) return next->second;
+		if( next==keys.begin() ) return next->second.value;
 		curr=next;--curr;
-		if( next==keys.end() ) return curr->second;
+		if( next==keys.end() || curr->second.step ) return curr->second.value;
 
 		float delta=( time-curr->first )/( next->first-curr->first );
-		return curr->second.slerpTo( next->second,delta );
+		return curr->second.value.slerpTo( next->second.value,delta );
 	}
 
-	void setKey( KeyList &keys,int time,const Quat &value ){
-		keys[time]=value;
+	void setKey( KeyList &keys,int time,const Quat &value,bool step ){
+		keys[time]=Key(value,step);
 	}
 };
 
@@ -66,15 +72,15 @@ rep( new Rep() ){
 	Rep::KeyList::const_iterator it;
 	for( it=t.rep->pos_anim.begin();it!=t.rep->pos_anim.end();++it ){
 		if( it->first<first || it->first>last ) continue;
-		rep->setKey( rep->pos_anim,it->first-first,it->second );
+		rep->setKey( rep->pos_anim,it->first-first,it->second.value,it->second.step );
 	}
 	for( it=t.rep->scale_anim.begin();it!=t.rep->scale_anim.end();++it ){
 		if( it->first<first || it->first>last ) continue;
-		rep->setKey( rep->scale_anim,it->first-first,it->second );
+		rep->setKey( rep->scale_anim,it->first-first,it->second.value,it->second.step );
 	}
 	for( it=t.rep->rot_anim.begin();it!=t.rep->rot_anim.end();++it ){
 		if( it->first<first || it->first>last ) continue;
-		rep->setKey( rep->rot_anim,it->first-first,it->second );
+		rep->setKey( rep->rot_anim,it->first-first,it->second.value,it->second.step );
 	}
 }
 
@@ -97,19 +103,19 @@ Animation::Rep *Animation::write(){
 	return rep;
 }
 
-void Animation::setScaleKey( int time,const Vector &q ){
+void Animation::setScaleKey( int time,const Vector &q,bool step ){
 	write();
-	rep->setKey( rep->scale_anim,time,Quat( 0,q ) );
+	rep->setKey( rep->scale_anim,time,Quat( 0,q ),step );
 }
 
-void Animation::setPositionKey( int time,const Vector &q ){
+void Animation::setPositionKey( int time,const Vector &q,bool step ){
 	write();
-	rep->setKey( rep->pos_anim,time,Quat( 0,q ) );
+	rep->setKey( rep->pos_anim,time,Quat( 0,q ),step );
 }
 
-void Animation::setRotationKey( int time,const Quat &q ){
+void Animation::setRotationKey( int time,const Quat &q,bool step ){
 	write();
-	rep->setKey( rep->rot_anim,time,q );
+	rep->setKey( rep->rot_anim,time,q,step );
 }
 
 int Animation::numScaleKeys()const{

@@ -14,6 +14,7 @@ public:
 	Texture( const std::string &file,int flags );
 	Texture( const std::string &file,int flags,int w,int h,int first,int cnt );
 	Texture( int width,int height,int flags,int cnt );
+	Texture( int width,int height,int flags,const unsigned *argbPixels );
 	Texture( const Texture &texture );
 	~Texture();
 

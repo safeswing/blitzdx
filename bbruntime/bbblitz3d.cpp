@@ -15,6 +15,7 @@
 #include "../blitz3d/loader_x.h"
 #include "../blitz3d/loader_3ds.h"
 #include "../blitz3d/loader_b3d.h"
+#include "../blitz3d/GLBLoader.h"
 #include "../blitz3d/md2model.h"
 #include "../blitz3d/q3bspmodel.h"
 #include "../blitz3d/meshutil.h"
@@ -54,6 +55,7 @@ extern float stats3d[10];
 static Loader_X loader_x;
 static Loader_3DS loader_3ds;
 static Loader_B3D loader_b3d;
+static GLBLoader loader_glb;
 
 static map<string,Transform> loader_mat_map;
 
@@ -67,64 +69,42 @@ static inline void debugBrush( Brush *b ){
 	if( debug && !brush_set.count( b ) ) RTEX( "Brush does not exist" );
 }
 static inline void debugEntity( Entity *e ){
-	if( debug && !entity_set.count(e) ) RTEX( "Entity does not exist" );
+	if( !entity_set.count(e) ) RTEX( "Entity is invalid or has been deleted" );
 }
 static inline void debugParent( Entity *e ){
-	if( debug ){
-		debug3d();
-		if( e && !entity_set.count(e) ) RTEX( "Parent entity does not exist" );
-	}
+	if( debug ) debug3d();
+	if( e && !entity_set.count(e) ) RTEX( "Parent entity is invalid or has been deleted" );
 }
 static inline void debugMesh( MeshModel *m ){
-	if( debug ){
-		debugEntity(m);if( !m->getMeshModel() ) RTEX( "Entity is not a mesh" );
-	}
+	debugEntity(m);if( debug && !m->getMeshModel() ) RTEX( "Entity is not a mesh" );
 }
 static inline void debugObject( Object *o ){
-	if( debug ){
-		debugEntity(o);if( !o->getObject() ) RTEX( "Entity is not an object" );
-	}
+	debugEntity(o);if( debug && !o->getObject() ) RTEX( "Entity is not an object" );
 }
 static inline void debugColl( Object *o,int index ){
-	if( debug ){
-		debugObject(o);
-		if( index<1 || index>o->getCollisions().size() ) RTEX( "Collision index out of range" );
-	}
+	debugObject(o);
+	if( debug && (index<1 || index>o->getCollisions().size()) ) RTEX( "Collision index out of range" );
 }
 static inline void debugCamera( Camera *c ){
-	if( debug ){
-		debugEntity(c);if( !c->getCamera() ) RTEX( "Entity is not a camera" );
-	}
+	debugEntity(c);if( debug && !c->getCamera() ) RTEX( "Entity is not a camera" );
 }
 static inline void debugLight( Light *l ){
-	if( debug ){
-		debugEntity(l);if( !l->getLight() ) RTEX( "Entity is not a light" );
-	}
+	debugEntity(l);if( debug && !l->getLight() ) RTEX( "Entity is not a light" );
 }
 static inline void debugModel( Model *m ){
-	if( debug ){
-		debugEntity(m);if( !m->getModel() ) RTEX( "Entity is not a model" );
-	}
+	debugEntity(m);if( debug && !m->getModel() ) RTEX( "Entity is not a model" );
 }
 static inline void debugSprite( Sprite *s ){
-	if( debug ){
-		debugModel(s);if( !s->getSprite() ) RTEX( "Entity is not a sprite" );
-	}
+	debugModel(s);if( debug && !s->getSprite() ) RTEX( "Entity is not a sprite" );
 }
 static inline void debugMD2( MD2Model *m ){
-	if( debug ){
-		debugModel(m);if( !m->getMD2Model() ) RTEX( "Entity is not an MD2 Model" );
-	}
+	debugModel(m);if( debug && !m->getMD2Model() ) RTEX( "Entity is not an MD2 Model" );
 }
 static inline void debugBSP( Q3BSPModel *m ){
-	if( debug ){
-		debugModel(m);if( !m->getBSPModel() ) RTEX( "Entity is not a BSP Model" );
-	}
+	debugModel(m);if( debug && !m->getBSPModel() ) RTEX( "Entity is not a BSP Model" );
 }
 static inline void debugTerrain( Terrain *t ){
-	if( debug ){
-		debugModel(t);if( !t->getTerrain() ) RTEX( "Entity is not a terrain" );
-	}
+	debugModel(t);if( debug && !t->getTerrain() ) RTEX( "Entity is not a terrain" );
 }
 static inline void debugSegs( int n ){
 	if( debug ){
@@ -155,6 +135,7 @@ static Entity *loadEntity( string t,int hint ){
 	if( ext=="x" ) l=&loader_x;
 	else if( ext=="3ds" ) l=&loader_3ds;
 	else if( ext=="b3d" ) l=&loader_b3d;
+	else if( ext=="glb" || ext=="gltf" ) l=&loader_glb;
 	else return 0;
 
 	const Transform &conv=loader_mat_map[ext];
@@ -179,7 +160,7 @@ static void collapseMesh( MeshModel *mesh,Entity *e ){
 }
 
 static void insert( Entity *e ){
-	if( debug ) entity_set.insert( e );
+	entity_set.insert( e );
 	e->setVisible(true);
 	e->setEnabled(true);
 	e->getObject()->reset();
@@ -199,7 +180,7 @@ static void erase( Entity *e ){
 		erase( p );
 	}
 	if( e->getListener() ) listener=0;
-	if( debug ) entity_set.erase( e );
+	entity_set.erase( e );
 }
 
 static Entity *findChild( Entity *e,const string &t ){
@@ -627,19 +608,19 @@ Entity *  bbCreateCube( Entity *p ){
 }
 
 Entity *  bbCreateSphere( int segs,Entity *p ){
-	if( debug ){ debugParent(p);if( segs<2 || segs>100 ) RTEX( "Illegal number of segments" ); }
+	debugParent(p);if( debug && (segs<2 || segs>100) ) RTEX( "Illegal number of segments" );
 	Entity *e=MeshUtil::createSphere( Brush(),segs );
 	return insertEntity( e,p );
 }
 
 Entity *  bbCreateCylinder( int segs,int solid,Entity *p ){
-	if( debug ){ debugParent(p);if( segs<3 || segs>100 ) RTEX( "Illegal number of segments" ); }
+	debugParent(p);if( debug && (segs<3 || segs>100) ) RTEX( "Illegal number of segments" );
 	Entity *e=MeshUtil::createCylinder( Brush(),segs,!!solid );
 	return insertEntity( e,p );
 }
 
 Entity *  bbCreateCone( int segs,int solid,Entity *p ){
-	if( debug ){ debugParent(p);if( segs<3 || segs>100 ) RTEX( "Illegal number of segments" ); }
+	debugParent(p);if( debug && (segs<3 || segs>100) ) RTEX( "Illegal number of segments" );
 	Entity *e=MeshUtil::createCone( Brush(),segs,!!solid );
 	return insertEntity( e,p );
 }
@@ -699,13 +680,13 @@ void  bbFlipMesh( MeshModel *m ){
 }
 
 void  bbPaintMesh( MeshModel *m,Brush *b ){
-	if( debug ){ debugMesh(m);debugBrush(b); }
+	debugMesh(m);if( debug ) debugBrush(b);
 	m->paint( *b );
 }
 
 void  bbAddMesh( MeshModel *src,MeshModel *dest ){
+	debugMesh(src);debugMesh(dest);
 	if( debug ){
-		debugMesh(src);debugMesh(dest); 
 		if( src==dest ) RTEX( "A mesh cannot be added to itself" );
 	}
 
@@ -738,7 +719,7 @@ float  bbMeshDepth( MeshModel *m ){
 }
 
 int  bbMeshesIntersect( MeshModel *a,MeshModel *b ){
-	if( debug ){ debugMesh(a);debugMesh(b); }
+	debugMesh(a);debugMesh(b);
 	return a->intersects( *b );
 }
 
@@ -748,8 +729,8 @@ int  bbCountSurfaces( MeshModel *m ){
 }
 
 Surface *  bbGetSurface( MeshModel *m,int index ){
+	debugMesh(m);
 	if( debug ){
-		debugMesh(m);
 		if( index<1 || index>m->getSurfaces().size() ){
 			RTEX( "Surface Index out of range" );
 		}
@@ -758,9 +739,7 @@ Surface *  bbGetSurface( MeshModel *m,int index ){
 }
 
 void bbMeshCullBox( MeshModel *m,float x,float y,float z,float width,float height,float depth ){
-	if( debug ){
-		debugMesh( m );
-	}
+	debugMesh(m);
 	m->setCullBox( Box( Vector(x,y,z),Vector(x+width,y+height,z+depth) ) );
 }
 
@@ -769,12 +748,12 @@ void bbMeshCullBox( MeshModel *m,float x,float y,float z,float width,float heigh
 // SURFACE COMMANDS //
 //////////////////////
 Surface *  bbFindSurface( MeshModel *m,Brush *b ){
-	if( debug ){ debugMesh(m);debugBrush(b); }
+	debugMesh(m);if( debug ) debugBrush(b);
 	return m->findSurface(*b);
 }
 
 Surface *  bbCreateSurface( MeshModel *m,Brush *b ){
-	if( debug ){ debugMesh(m);if( b ) debugBrush(b); }
+	debugMesh(m);if( debug && b ) debugBrush(b);
 	Surface *s=b ? m->createSurface( *b ) : m->createSurface( Brush() );
 	return s;
 }
@@ -1075,13 +1054,13 @@ Entity *  bbEntityPick( Object *src,float range ){
 }
 
 int  bbEntityVisible( Object *src,Object *dest ){
-	if( debug ){ debugObject(src);debugObject(dest); }
+	debugObject(src);debugObject(dest);
 
 	return world->checkLOS( src,dest ) ? 1 : 0;
 }
 
 int  bbEntityInView( Entity *e,Camera *c ){
-	if( debug ){ debugEntity(e);debugCamera(c); }
+	debugEntity(e);debugCamera(c);
 	if( Model *p=e->getModel() ){
 		if( MeshModel *m=p->getMeshModel() ){
 			const Box &b=m->getBox();
@@ -1234,7 +1213,7 @@ Entity *  bbCreateMirror( Entity *p ){
 // PLANE COMMANDS //
 ////////////////////
 Entity *  bbCreatePlane( int segs,Entity *p ){
-	if( debug ) debugParent(p);
+	debugParent(p);
 	// PlaneModel owns a dynamically sized (segments+1)^2 frustum grid.
 	// Keep a bounded range so mesh vertex/index capacities remain safe in
 	// Release builds too; do not rely on debug-only argument validation.
@@ -1395,8 +1374,8 @@ void  bbModifyTerrain( Terrain *t,int x,int z,float h,int realtime ){
 // AUDIO COMMANDS //
 ////////////////////
 Entity *  bbCreateListener( Entity *p,float roll,float dopp,float dist ){
+	debugParent(p);
 	if( debug ){
-		debugParent(p);
 		if( listener ) RTEX( "Listener already created" );
 	}
 	listener=d_new Listener( roll,dopp,dist );
@@ -1404,8 +1383,8 @@ Entity *  bbCreateListener( Entity *p,float roll,float dopp,float dist ){
 }
 
 gxChannel *  bbEmitSound( gxSound *sound,Object *o ){
+	debugObject(o);
 	if( debug ){
-		debugObject(o);
 		if( !listener ) RTEX( "No Listener created" );
 	}
 	return o->emitSound( sound );
@@ -1415,10 +1394,7 @@ gxChannel *  bbEmitSound( gxSound *sound,Object *o ){
 // ENTITY COMMANDS //
 /////////////////////
 Entity *  bbCopyEntity( Entity *e,Entity *p ){
-	if( debug ){
-		debugEntity(e);
-		debugParent(p); 
-	}
+	debugEntity(e);debugParent(p);
 	Entity *t=e->getObject()->copy();
 	if( !t ) return 0;
 	return insertEntity( t,p );
@@ -1426,10 +1402,8 @@ Entity *  bbCopyEntity( Entity *e,Entity *p ){
 
 void  bbFreeEntity( Entity *e ){
 	if( !e ) return;
-	if( debug ){
-		debugEntity(e);
-		erase(e);
-	}
+	debugEntity(e);
+	erase(e);
 	delete e;
 }
 
@@ -1447,9 +1421,8 @@ void  bbShowEntity( Entity *e ){
 }
 
 void  bbEntityParent( Entity *e,Entity *p,int global ){
+	debugEntity(e);debugParent(p);
 	if( debug ){
-		debugEntity(e);
-		debugParent(p);
 		Entity *t=p;
 		while( t ){
 			if( t==e ){
@@ -1589,8 +1562,8 @@ int  bbAnimating( Object *o ){
 // ENTITY SPECIAL FX COMMANDS //
 ////////////////////////////////
 void  bbPaintEntity( Model *m,Brush *b ){
+	debugModel(m);
 	if( debug ){
-		debugModel(m);
 		debugBrush(b);
 	}
 	m->setBrush( *b );
@@ -1627,6 +1600,46 @@ void  bbEntityTexture( Model *m,Texture *t,int frame,int index ){
 	m->setTexture( index,*t,frame );
 }
 
+int getDirect12MapType( BBStr *mapName ){
+	string name=mapName ? tolower(mapName->c_str()) : string();
+	delete mapName;
+	int mapType=0;
+	if( name=="base" || name=="basecolor" || name=="basecolour" ) mapType=1;
+	else if( name=="normal" ) mapType=2;
+	else if( name=="roughness" || name=="rough" ) mapType=3;
+	else if( name=="ao" || name=="occlusion" || name=="ambientocclusion" ) mapType=4;
+	else RTEX( "Direct12Map expects Base, Normal, Roughness, or AO" );
+	return mapType;
+}
+
+void bbDirect12Map( Model *m,BBStr *mapName,Texture *texture,float intensity,int frame,int channel ){
+	debugModel(m);
+	if( texture ) debugTexture(texture);
+	int mapType=getDirect12MapType(mapName);
+	m->setDirect12Map( mapType,texture ? *texture : Texture(),frame,intensity,channel );
+}
+
+void bbDirect12BrushMapPath( Brush *brush,BBStr *mapName,BBStr *file,float intensity,int flags,int frame,int channel ){
+	debugBrush(brush);
+	int mapType=getDirect12MapType(mapName);
+	string path;
+	if( file ) path=file->c_str();
+	delete file;
+	Texture texture(path,flags);
+	if( !texture.getCanvas(frame) ) RTEX( "Direct12Map could not load its texture path" );
+	brush->setDirect12Map( mapType,texture,frame,intensity,channel );
+}
+
+void bbBrushRoughness( Brush *brush,float roughness ){
+	debugBrush(brush);
+	brush->setRoughness(roughness);
+}
+
+void bbBrushMetallic( Brush *brush,float metallic ){
+	debugBrush(brush);
+	brush->setMetallic(metallic);
+}
+
 void  bbEntityBlend( Model *m,int blend ){
 	debugModel(m);
 	m->setBlend( blend );
@@ -1643,8 +1656,8 @@ void  bbEntityAutoFade( Model *m,float nr,float fr ){
 }
 
 void  bbEntityOrder( Object *o,int n ){
+	debugEntity(o);
 	if( debug ){
-		debugEntity(o);
 		if( !o->getModel() && !o->getCamera() ){
 			RTEX( "Entity is not a model or camera" );
 		}
@@ -1706,30 +1719,24 @@ float  bbGetMatElement( Entity *e,int row,int col ){
 }
 
 void  bbTFormPoint( float x,float y,float z,Entity *src,Entity *dest ){
-	if( debug ){
-		if( src ) debugEntity(src);
-		if( dest ) debugEntity(dest);
-	}
+	if( src ) debugEntity(src);
+	if( dest ) debugEntity(dest);
 	tformed=Vector( x,y,z );
 	if( src ) tformed=src->getWorldTform() * tformed;
 	if( dest ) tformed=-dest->getWorldTform() * tformed;
 }
 
 void  bbTFormVector( float x,float y,float z,Entity *src,Entity *dest ){
-	if( debug ){
-		if( src ) debugEntity(src);
-		if( dest ) debugEntity(dest);
-	}
+	if( src ) debugEntity(src);
+	if( dest ) debugEntity(dest);
 	tformed=Vector( x,y,z );
 	if( src ) tformed=src->getWorldTform().m * tformed;
 	if( dest ) tformed=-dest->getWorldTform().m * tformed;
 }
 
 void  bbTFormNormal( float x,float y,float z,Entity *src,Entity *dest ){
-	if( debug ){
-		if( src ) debugEntity(src);
-		if( dest ) debugEntity(dest);
-	}
+	if( src ) debugEntity(src);
+	if( dest ) debugEntity(dest);
 	tformed=Vector( x,y,z );
 	if( src ) tformed=(src->getWorldTform().m).cofactor() * tformed;
 	if( dest ) tformed=(-dest->getWorldTform().m).cofactor() * tformed;
@@ -1791,8 +1798,8 @@ static void entityType( Entity *e,int type ){
 }
 
 void  bbEntityType( Object *o,int type,int recurs ){
+	debugObject(o);
 	if( debug ){
-		debugObject(o);
 		if( type<0 || type>999 ) RTEX( "EntityType ID must be in the range 0...999" );
 	}
 	if( recurs ) entityType( o,type );
@@ -1961,7 +1968,7 @@ void  bbRotateEntity( Entity *e,float p,float y,float r,int global ){
 }
 
 void  bbPointEntity( Entity *e,Entity *t,float roll ){
-	if( debug ){ debugEntity(e);debugEntity(t); }
+	debugEntity(e);debugEntity(t);
 	Vector v=t->getWorldTform().v-e->getWorldTform().v;
 	e->setWorldRotation( rotationQuat( v.pitch(),v.yaw(),roll*dtor ) );
 }
@@ -2052,6 +2059,9 @@ void blitz3d_open(){
 	loader_mat_map.clear();
 	loader_mat_map["x"]=Transform();
 	loader_mat_map["3ds"]=Transform(Matrix(Vector(1,0,0),Vector(0,0,1),Vector(0,1,0)));
+	Transform gltfConversion(Matrix(Vector(1,0,0),Vector(0,1,0),Vector(0,0,-1)));
+	loader_mat_map["glb"]=gltfConversion;
+	loader_mat_map["gltf"]=gltfConversion;
 	listener=0;
 	stats_mode=false;
 }
@@ -2128,17 +2138,19 @@ void blitz3d_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "BrushColor%brush#red#green#blue",bbBrushColor );
 	rtSym( "BrushAlpha%brush#alpha",bbBrushAlpha );
 	rtSym( "BrushShininess%brush#shininess",bbBrushShininess );
+	rtSym( "BrushRoughness%brush#roughness",bbBrushRoughness );
+	rtSym( "BrushMetallic%brush#metallic",bbBrushMetallic );
 	rtSym( "BrushTexture%brush%texture%frame=0%index=0",bbBrushTexture );
 	rtSym( "%GetBrushTexture%brush%index=0",bbGetBrushTexture );
 	rtSym( "BrushBlend%brush%blend",bbBrushBlend );
 	rtSym( "BrushFX%brush%fx",bbBrushFX );
 
-	rtSym( "%LoadMesh$file%parent=0",bbLoadMesh );
-	rtSym( "%LoadAnimMesh$file%parent=0",bbLoadAnimMesh );
+	rtSym( "@LoadMesh$file@parent=0",bbLoadMesh );
+	rtSym( "@LoadAnimMesh$file@parent=0",bbLoadAnimMesh );
 	rtSym( "%LoadAnimSeq%entity$file",bbLoadAnimSeq );
 
 	rtSym( "%CreateMesh%parent=0",bbCreateMesh );
-	rtSym( "%CreateCube%parent=0",bbCreateCube );
+	rtSym( "@CreateCube@parent=0",bbCreateCube );
 	rtSym( "%CreateSphere%segments=8%parent=0",bbCreateSphere );
 	rtSym( "%CreateCylinder%segments=8%solid=1%parent=0",bbCreateCylinder );
 	rtSym( "%CreateCone%segments=8%solid=1%parent=0",bbCreateCone );
@@ -2189,12 +2201,12 @@ void blitz3d_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "#VertexW%surface%index%coord_set=0",bbVertexW );
 	rtSym( "%TriangleVertex%surface%index%vertex",bbTriangleVertex );
 
-	rtSym( "%CreateCamera%parent=0",bbCreateCamera );
+	rtSym( "@CreateCamera@parent=0",bbCreateCamera );
 	rtSym( "CameraZoom%camera#zoom",bbCameraZoom );
 	rtSym( "CameraRange%camera#near#far",bbCameraRange );
 	rtSym("#GetCameraRangeNear%camera", bbGetCameraRangeNear);
 	rtSym("#GetCameraRangeFar%camera", bbGetCameraRangeFar);
-	rtSym( "CameraClsColor%camera#red#green#blue",bbCameraClsColor );
+	rtSym( "CameraClsColor@camera#red#green#blue",bbCameraClsColor );
 	rtSym( "CameraClsMode%camera%cls_color%cls_zbuffer",bbCameraClsMode );
 	rtSym( "CameraProjMode%camera%mode",bbCameraProjMode );
 	rtSym( "CameraViewport%camera%x%y%width%height",bbCameraViewport );
@@ -2227,8 +2239,8 @@ void blitz3d_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "%PickedSurface",bbPickedSurface );
 	rtSym( "%PickedTriangle",bbPickedTriangle );
 
-	rtSym( "%CreateLight%type=1%parent=0",bbCreateLight );
-	rtSym( "LightColor%light#red#green#blue",bbLightColor );
+	rtSym( "@CreateLight%type=1@parent=0",bbCreateLight );
+	rtSym( "LightColor@light#red#green#blue",bbLightColor );
 	rtSym( "LightRange%light#range",bbLightRange );
 	rtSym( "LightConeAngles%light#inner_angle#outer_angle",bbLightConeAngles );
 
@@ -2318,12 +2330,12 @@ void blitz3d_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym("#Distance#x1#x2#y1#y2#z1=0#z2=0", bbDistance);
 	rtSym("#DistanceSquared#x1#x2#y1#y2#z1=0#z2=0", bbDistanceSquared);
 
-	rtSym( "MoveEntity%entity#x#y#z",bbMoveEntity );
-	rtSym( "TurnEntity%entity#pitch#yaw#roll%global=0",bbTurnEntity );
-	rtSym( "TranslateEntity%entity#x#y#z%global=0",bbTranslateEntity );
-	rtSym( "PositionEntity%entity#x#y#z%global=0",bbPositionEntity );
-	rtSym( "ScaleEntity%entity#x_scale#y_scale#z_scale%global=0",bbScaleEntity );
-	rtSym( "RotateEntity%entity#pitch#yaw#roll%global=0",bbRotateEntity );
+	rtSym( "MoveEntity@entity#x#y#z",bbMoveEntity );
+	rtSym( "TurnEntity@entity#pitch#yaw#roll%global=0",bbTurnEntity );
+	rtSym( "TranslateEntity@entity#x#y#z%global=0",bbTranslateEntity );
+	rtSym( "PositionEntity@entity#x#y#z%global=0",bbPositionEntity );
+	rtSym( "ScaleEntity@entity#x_scale#y_scale#z_scale%global=0",bbScaleEntity );
+	rtSym( "RotateEntity@entity#pitch#yaw#roll%global=0",bbRotateEntity );
 	rtSym( "PointEntity%entity%target#roll=0",bbPointEntity );
 	rtSym( "AlignToVector%entity#vector_x#vector_y#vector_z%axis#rate=1",bbAlignToVector );
 	rtSym( "SetAnimTime%entity#time%anim_seq=0",bbSetAnimTime );
@@ -2342,12 +2354,14 @@ void blitz3d_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "%FindChild%entity$name",bbFindChild );
 
 	rtSym( "PaintEntity%entity%brush",bbPaintEntity );
-	rtSym( "EntityColor%entity#red#green#blue",bbEntityColor );
+	rtSym( "EntityColor@entity#red#green#blue",bbEntityColor );
 	rtSym( "EntityAlpha%entity#alpha",bbEntityAlpha );
 	rtSym( "EntityShininess%entity#shininess",bbEntityShininess );
 	rtSym( "EntityRoughness%entity#roughness",bbEntityRoughness );
 	rtSym( "EntityMetallic%entity#metallic",bbEntityMetallic );
 	rtSym( "EntityTexture%entity%texture%frame=0%index=0",bbEntityTexture );
+	rtSym( "Direct12Map@entity$mapType%texture#intensity=1.0%frame=0%channel=0",bbDirect12Map );
+	rtSym( "Direct12Map%brush$mapType$path#intensity=1.0%texture_flags=1%frame=0%channel=0",bbDirect12BrushMapPath );
 	rtSym( "EntityBlend%entity%blend",bbEntityBlend );
 	rtSym( "EntityFX%entity%fx",bbEntityFX );
 	rtSym( "EntityAutoFade%entity#near#far",bbEntityAutoFade );

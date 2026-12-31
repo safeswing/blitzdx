@@ -19,6 +19,8 @@ public:
 	void setShininess( float shininess );
 	void setRoughness( float roughness );
 	void setMetallic( float metallic );
+	void setDirect12PBR( bool enabled );
+	void setDirect12Map( int mapType,const Texture &texture,int frame,float intensity,int channel=0 );
 	void setBlend( int blend );
 	void setFX( int fx );
 	void setTexture( int index,const Texture &t,int frame );

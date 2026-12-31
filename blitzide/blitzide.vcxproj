@@ -120,7 +120,7 @@
       <IgnoreSpecificDefaultLibraries>afxmem.obj;%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
       <OutputFile>..\_release\bin\ide.exe</OutputFile>
       <AdditionalOptions> /FIXED:NO</AdditionalOptions>
-      <AdditionalDependencies>winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>winmm.lib;d3d12.lib;dxgi.lib;dxguid.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
@@ -182,7 +182,7 @@
       <SubSystem>Windows</SubSystem>
       <IgnoreAllDefaultLibraries>false</IgnoreAllDefaultLibraries>
       <OutputFile>..\_release\bin\ide.exe</OutputFile>
-      <AdditionalDependencies>winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>winmm.lib;d3d12.lib;dxgi.lib;dxguid.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -243,8 +243,8 @@
       <GenerateDebugInformation>false</GenerateDebugInformation>
       <SubSystem>Windows</SubSystem>
       <IgnoreAllDefaultLibraries>false</IgnoreAllDefaultLibraries>
-      <OutputFile>..\_release\bin\x64\ide.exe</OutputFile>
-      <AdditionalDependencies>winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <OutputFile>$(OutDir)$(TargetName)$(TargetExt)</OutputFile>
+      <AdditionalDependencies>winmm.lib;d3d12.lib;dxgi.lib;dxguid.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
       <Command>if not exist "$(OutDir)cfg" mkdir "$(OutDir)cfg"
@@ -253,10 +253,7 @@ copy /Y "$(ProjectDir)ide_toolbar.bmp" "$(OutDir)cfg\ide_toolbar.bmp"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="about.cpp" />
     <ClCompile Include="BBRegisterDX.cpp" />
-    <ClCompile Include="BlitzIDEOptions.cpp" />
-    <ClCompile Include="findreplace.cpp" />
     <ClCompile Include="SaveBB_BAK.cpp" />
     <ClCompile Include="blitzide.cpp" />
     <ClCompile Include="editor.cpp" />
@@ -264,6 +261,10 @@ copy /Y "$(ProjectDir)ide_toolbar.bmp" "$(OutDir)cfg\ide_toolbar.bmp"</Command>
     <ClCompile Include="htmlhelp.cpp" />
     <ClCompile Include="libs.cpp" />
     <ClCompile Include="mainframe.cpp" />
+    <ClCompile Include="nuklear_impl.c" />
+    <ClCompile Include="nuklear_ui.cpp" />
+    <ClCompile Include="scene_builder.cpp" />
+    <ClCompile Include="scene_script_runtime.cpp" />
     <ClCompile Include="prefs.cpp" />
     <ClCompile Include="stdafx.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Create</PrecompiledHeader>
@@ -279,9 +280,14 @@ copy /Y "$(ProjectDir)ide_toolbar.bmp" "$(OutDir)cfg\ide_toolbar.bmp"</Command>
     <ResourceCompile Include="blitzide.rc" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="about.h" />
+    <ClInclude Include="nuklear\nuklear.h" />
+    <ClInclude Include="nuklear\nuklear_d3d12.h" />
+    <ClInclude Include="nuklear\nuklear_d3d12.hlsl" />
+    <ClInclude Include="nuklear\nuklear_d3d12_pixel_shader.h" />
+    <ClInclude Include="nuklear\nuklear_d3d12_vertex_shader.h" />
+    <ClInclude Include="nuklear_ui.h" />
+    <ClInclude Include="scene_builder.h" />
     <ClInclude Include="BBRegisterDX.h" />
-    <ClInclude Include="BlitzIDEOptions.h" />
     <ClInclude Include="SaveBB_BAK.h" />
     <ClInclude Include="blitzide.h" />
     <ClInclude Include="editor.h" />
@@ -290,6 +296,7 @@ copy /Y "$(ProjectDir)ide_toolbar.bmp" "$(OutDir)cfg\ide_toolbar.bmp"</Command>
     <ClInclude Include="libs.h" />
     <ClInclude Include="mainframe.h" />
     <ClInclude Include="prefs.h" />
+    <ClInclude Include="scene_script_runtime.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="tabber.h" />
   </ItemGroup>
@@ -302,12 +309,25 @@ copy /Y "$(ProjectDir)ide_toolbar.bmp" "$(OutDir)cfg\ide_toolbar.bmp"</Command>
     <None Include="ide_toolbar.bmp" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="fonts\JetBrainsMono-Regular.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+  <ItemGroup>
     <None Include="packages.config" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
     <Import Project="..\packages\Microsoft.Direct3D.D3D12.1.620.2\build\native\Microsoft.Direct3D.D3D12.targets" Condition="Exists('..\packages\Microsoft.Direct3D.D3D12.1.620.2\build\native\Microsoft.Direct3D.D3D12.targets')" />
   </ImportGroup>
+  <ItemGroup>
+    <LanguageHelpFile Include="$(ProjectDir)help\language\**\*.*" />
+  </ItemGroup>
+  <Target Name="CopyBlitzIDEHelpPages" AfterTargets="Build">
+    <MakeDir Directories="$(OutDir)help;$(OutDir)help\language" />
+    <Copy SourceFiles="$(ProjectDir)help\index.html;$(ProjectDir)help\credits.html" DestinationFolder="$(OutDir)help" />
+    <Copy SourceFiles="@(LanguageHelpFile)" DestinationFiles="@(LanguageHelpFile->'$(OutDir)help\language\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
   <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
     <PropertyGroup>
       <ErrorText>This project references NuGet package(s) that are missing on this computer. Use NuGet Package Restore to download them.  For more information, see http://go.microsoft.com/fwlink/?LinkID=322105. The missing file is {0}.</ErrorText>

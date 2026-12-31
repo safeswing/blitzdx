@@ -1,0 +1,1940 @@
+<html>
+
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+
+<title>Language Reference - PostFX</title>
+<link rel="stylesheet" href="lang_ref.css" type="text/css">
+
+<style type="text/css">
+.codebox {
+	position: relative;
+	padding: 8px 10px 8px 10px;
+}
+
+.codebox pre.code {
+	margin: 0;
+	padding: 0 34px 0 0;
+	font-family: "Courier New", Courier, monospace;
+	font-size: 12px;
+	color: #000000;
+	white-space: pre-wrap;
+}
+
+.copybtn {
+	position: absolute;
+	top: 4px;
+	right: 4px;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	margin: 0;
+	border: 1px solid #8a8a8a;
+	background-color: #c9c9c9;
+	border-radius: 3px;
+	cursor: pointer;
+	line-height: 0;
+}
+
+.copybtn:hover {
+	background-color: #b7b7b7;
+}
+
+.copybtn:active {
+	background-color: #a6a6a6;
+}
+
+.copybtn svg {
+	display: block;
+	width: 14px;
+	height: 14px;
+	margin: 0 auto;
+}
+</style>
+
+<script type="text/javascript">
+function copyCode(btn) {
+	var box = btn.parentNode;
+	var pre = box.getElementsByTagName("pre")[0];
+	if (!pre) return;
+
+	var text = pre.textContent || pre.innerText || "";
+	text = text.replace(/^\s+|\s+$/g, "");
+
+	if (navigator.clipboard && navigator.clipboard.writeText) {
+		navigator.clipboard.writeText(text);
+	} else {
+		var ta = document.createElement("textarea");
+		ta.value = text;
+		ta.style.position = "fixed";
+		ta.style.top = "-1000px";
+		ta.style.left = "-1000px";
+		document.body.appendChild(ta);
+		ta.select();
+		try { document.execCommand("copy"); } catch (e) {}
+		document.body.removeChild(ta);
+	}
+}
+</script>
+</head>
+
+<body><br>
+
+&nbsp;<span class="Command">&nbsp;PostFX&nbsp;</span><br>
+
+<blockquote>
+
+  <p>
+    BlitzDX PostFX (Post-Processing Effects) provides a collection
+    of real-time visual effects that are applied to the rendered
+    3D image.
+    <br><br>
+    PostFX allows developers to improve the appearance of their
+    scenes with effects such as HDR, Bloom, Screen-Space Reflections,
+    Depth of Field, Motion Blur and God Rays.
+    <br><br>
+    PostFX settings can be changed at any time while a program
+    is running. Each effect has its own independent settings.
+  </p>
+
+  <p class="header">Requirements</p>
+
+  <blockquote>
+    <p>
+      BlitzDX PostFX is designed for the native DirectX 12
+      renderer.
+      <br><br>
+      PostFX commands require a successful DirectX 12
+      initialization through Graphics3D.
+      <br><br>
+      If DirectX 12 initialization fails and the engine falls
+      back to Legacy DirectX 7, these PostFX commands will
+      not be available in the fallback renderer.
+    </p>
+  </blockquote>
+
+  <p class="header">Real-Time Directional Shadows (CSM)</p>
+
+  <blockquote>
+    <p>
+      The DX12 renderer can create real-time cascaded shadow maps
+      for the brightest directional light in the scene. The camera
+      view is split into three distance ranges so nearby shadows
+      receive more map coverage than distant shadows.
+      <br><br>
+      Shadow mapping is part of scene rendering rather than a
+      screen-space PostFX pass, but its controls are documented here
+      alongside the DX12 visual features.
+      <br><br>
+      Enable it with <b>DirectionalShadows</b>. The distance,
+      cascade distribution, PCF radius and map resolution can be
+      tuned independently.
+    </p>
+  </blockquote>
+
+  <p class="header">How PostFX Works</p>
+
+  <blockquote>
+    <p>
+      PostFX works by processing the image produced by the
+      3D renderer.
+      <br><br>
+      Instead of changing the geometry of objects, PostFX
+      applies visual operations to the rendered scene.
+      <br><br>
+      The DX12 renderer uses GPU shaders and rendering passes
+      to calculate and combine these effects.
+    </p>
+
+    <p>
+      A simplified rendering process is:
+    </p>
+
+    <blockquote>
+      <p>
+        1. Render the 3D scene.
+        <br><br>
+        2. Prepare scene color and depth information.
+        <br><br>
+        3. Execute enabled post-processing effects.
+        <br><br>
+        4. Combine the processed effects.
+        <br><br>
+        5. Display the final image.
+      </p>
+    </blockquote>
+
+    <p>
+      Some effects use additional information such as
+      depth, surface normals, material roughness or
+      previous frame data.
+      <br><br>
+      See the <a href="lang_ref_Direct12Map.html" target="main">PBR and Direct12Map reference</a>
+      for setting material maps and roughness values.
+    </p>
+  </blockquote>
+
+  <p class="header">Using PostFX Commands</p>
+
+  <blockquote>
+    <p>
+      PostFX commands are written like other Blitz BASIC
+      commands.
+      <br><br>
+      Most effects can be enabled, disabled or adjusted
+      by changing their parameters.
+      <br><br>
+      Each command updates its own settings without
+      resetting unrelated PostFX effects.
+    </p>
+
+    <p>
+      For example:
+    </p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_HDR 1.0
+PostFX_Bloom 0.65, 1.0
+PostFX_GodRays 1, 0.75</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+
+    <p>
+      The values can also be changed while the application
+      is running.
+    </p>
+  </blockquote>
+
+  <p class="header">Effect Types</p>
+
+  <blockquote>
+
+    <p><b>HDR (High Dynamic Range)</b></p>
+
+    <p>
+      HDR controls the exposure and overall appearance
+      of the rendered image.
+      <br><br>
+      Additional controls allow developers to adjust
+      contrast, color balance, saturation, vibrance,
+      highlights and shadows.
+      <br><br>
+      The optional ACES filmic tone curve compresses
+      highlights into the display range while retaining
+      detail in bright areas.
+    </p>
+
+    <p><b>Bloom</b></p>
+
+    <p>
+      Bloom creates a glow around bright areas of the
+      rendered scene.
+      <br><br>
+      Developers can adjust its intensity, brightness
+      threshold, radius, color tint and other parameters.
+      <br><br>
+      An optional dirt texture can be used to add
+      lens-like surface details to the effect.
+    </p>
+
+    <p><b>Vignette</b></p>
+
+    <p>
+      Vignette changes the appearance of the edges
+      of the image.
+      <br><br>
+      Developers can control its radius, feather,
+      roundness, edge curve, center position, color and
+      edge desaturation.
+    </p>
+
+    <p><b>Chromatic Aberration</b></p>
+
+    <p>
+      Chromatic Aberration separates color channels
+      to create a lens-style color fringe.
+      <br><br>
+      Its settings include intensity, starting radius,
+      falloff, direction, quality and individual
+      channel weights.
+    </p>
+
+    <p><b>FXAA (Fast Approximate Anti-Aliasing)</b></p>
+
+    <p>
+      FXAA is a screen-space anti-aliasing effect
+      that helps reduce visible jagged edges.
+      <br><br>
+      It includes subpixel adjustment and edge
+      detection thresholds.
+    </p>
+
+    <p><b>DOF (Depth of Field)</b></p>
+
+    <p>
+      Depth of Field simulates camera focus.
+      <br><br>
+      Objects near the selected focus distance
+      remain clearer, while objects outside the
+      focus range receive blur.
+      <br><br>
+      DOF supports manual focus, autofocus,
+      near and far blur scaling, highlight boost
+      and additional lens controls.
+    </p>
+
+    <p><b>Motion Blur</b></p>
+
+    <p>
+      Motion Blur creates the appearance of movement
+      by applying directional blur to the rendered image.
+      <br><br>
+      Developers can adjust shutter angle, sample count,
+      maximum velocity and camera or object blur scaling.
+    </p>
+
+    <p><b>SSR (Screen-Space Reflections)</b></p>
+
+    <p>
+      SSR generates reflections using information
+      available from the rendered scene.
+      <br><br>
+      Reflection quality can be adjusted through
+      ray-marching steps, refinement steps,
+      maximum distance, surface roughness,
+      thickness and edge fading.
+      <br><br>
+      An optional reflection probe texture can
+      provide additional reflection information.
+    </p>
+
+    <p><b>God Rays</b></p>
+
+    <p>
+      God Rays produces radial light shafts that
+      originate from a screen-space light source.
+      <br><br>
+      It supports automatic directional-light
+      detection and manual screen-space source
+      positioning.
+      <br><br>
+      Developers can adjust intensity, exposure,
+      density, decay, weight, quality and rendering
+      resolution.
+      <br><br>
+      Seven quality presets are available:
+      Very Low, Low, Medium, High, Very High,
+      Ultra and High Ultra.
+    </p>
+
+  </blockquote>
+
+  <p class="header">HDR Commands</p>
+
+  <blockquote>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_HDR intensity#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>
+      Sets the HDR exposure intensity.
+      The value is limited to the range 0.0 to 8.0.
+    </p>
+
+    <p>
+      Selects the ACES filmic tone curve for the HDR output.
+      Pass 1 to enable it or 0 to use the configurable tone curve.
+      Enabling ACES also turns HDR exposure on if it was set to zero.
+    </p>
+    <div class="codebox"><pre class="code">PostFX_HDR_ACES enabled%</pre></div>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_HDR_Exposure value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>
+      Alternative command for setting HDR exposure intensity.
+    </p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_HDR_Contrast value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts image contrast.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_HDR_Pivot value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the contrast pivot.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_HDR_WhitePoint value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the HDR white point.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_HDR_Shoulder value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Controls the highlight shoulder.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_HDR_Toe value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Controls the shadow toe.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_HDR_Saturation value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts overall color saturation.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_HDR_Vibrance value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts color vibrance.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_HDR_WhiteBalance red#, green#, blue#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the three white-balance color channels.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_HDR_Tint red#, green#, blue#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Applies an RGB color tint to the HDR image.</p>
+
+  </blockquote>
+
+  <p class="header">Bloom Commands</p>
+
+  <blockquote>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Bloom intensity#, threshold#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>
+      Enables and adjusts Bloom intensity and
+      brightness threshold.
+    </p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Bloom_SoftKnee value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the softness of the brightness threshold.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Bloom_Radius value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the Bloom radius.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Bloom_Tint red#, green#, blue#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts Bloom color.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Bloom_Clamp value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Controls the maximum Bloom contribution.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Bloom_DirtTexture texture%</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>
+      Assigns a texture to be used for the
+      Bloom dirt effect.
+    </p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Bloom_Dirt intensity#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the dirt texture contribution.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Bloom_DirtIntensity intensity#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Alternative command for Bloom dirt intensity.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Bloom_Anamorphic stretch#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the anamorphic Bloom stretch.</p>
+
+  </blockquote>
+
+  <p class="header">Vignette Commands</p>
+
+  <blockquote>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Vignette intensity#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Enables and adjusts the Vignette intensity.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Vignette_Radius value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the radius of the Vignette.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Vignette_Feather value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the softness of its edges.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Vignette_Smoothness value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Alternative command for Vignette feather.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Vignette_Roundness value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Controls the shape of the Vignette.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Vignette_Center x#, y#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the normalized center position.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Vignette_Color red%, green%, blue%</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Sets the Vignette color using RGB values from 0 to 255.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Vignette_Desaturation value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts color desaturation near the image edges.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Vignette_EdgeDesaturation value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Alternative command for edge desaturation.</p>
+
+    <div class="codebox"><pre class="code">PostFX_Vignette_Curve value#</pre></div>
+    <p>
+      Adjusts the edge falloff curve. The renderer clamps values
+      from 0.1 to 5.0; the default is 1.0.
+    </p>
+
+  </blockquote>
+
+  <p class="header">Chromatic Aberration Commands</p>
+
+  <blockquote>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_ChromaticAberration intensityPixels#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Sets the overall color separation intensity in pixels.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_CA_StartRadius value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Sets the radius where the effect begins.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_CA_Falloff value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Controls how the effect changes with distance from the center.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_CA_Direction angleDegrees#, mode%</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Sets the direction angle and direction mode.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_CA_Quality tapCount%</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Sets the number of sampling taps.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_CA_ChannelWeights red#, green#, blue#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the contribution of the RGB channels.</p>
+
+    <p>
+      The following command names are also available as
+      alternatives:
+    </p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_ChromaticAberration_StartRadius
+PostFX_ChromaticAberration_Falloff
+PostFX_ChromaticAberration_Direction
+PostFX_ChromaticAberration_Quality
+PostFX_ChromaticAberration_ChannelWeights</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+
+  </blockquote>
+
+  <p class="header">FXAA Commands</p>
+
+  <blockquote>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_FXAA enabled%</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>
+      Enables or disables FXAA.
+      Use 1 to enable and 0 to disable.
+    </p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_FXAA_Subpixel value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts subpixel filtering.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_FXAA_Thresholds edgeThreshold#, edgeThresholdMin#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts FXAA edge detection thresholds.</p>
+
+  </blockquote>
+
+  <p class="header">Depth of Field Commands</p>
+
+  <blockquote>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_DOF enabled%, intensity#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Enables or disables Depth of Field and adjusts its intensity.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_DOF_Focus focusDistance#, fStop#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Sets the focus distance and aperture setting.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_DOF_AutoFocus enabled%, x#, y#, speed#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>
+      Enables or disables autofocus.
+      The x and y values select a normalized screen position,
+      while speed controls the focus transition.
+    </p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_DOF_Blur amount#, maxPixels#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts blur amount and maximum blur radius in pixels.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_DOF_NearFarScale nearScale#, farScale#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts blur scaling for near and far objects.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_DOF_HighlightBoost boost#, threshold#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the contribution of bright highlights to DOF.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_DOF_BladeCount count%</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Sets the simulated lens blade count.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_DOF_Anamorphic amount#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the anamorphic appearance of the blur.</p>
+
+  </blockquote>
+
+  <p class="header">Motion Blur Commands</p>
+
+  <blockquote>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_MotionBlur enabled%, intensity#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Enables or disables Motion Blur and adjusts intensity.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_MotionBlur_ShutterAngle degrees#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the shutter angle.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_MotionBlur_Samples samples%</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Sets the number of blur samples.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_MotionBlur_MaxVelocity pixels#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Sets the maximum motion velocity in pixels.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_MotionBlur_CameraScale scale#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts camera-motion blur contribution.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_MotionBlur_ObjectScale scale#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts object-motion blur contribution.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_MotionBlur_CenterMask innerRadius#, outerRadius#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Configures the central mask and its outer radius.</p>
+
+  </blockquote>
+
+  <p class="header">Screen-Space Reflection Commands</p>
+
+  <blockquote>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_SSR enabled%, intensity#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>
+      Enables or disables Screen-Space Reflections
+      and adjusts reflection intensity.
+    </p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_SSR_MaxDistance distance#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Sets the maximum reflection ray distance.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_SSR_RoughnessCutoff value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Sets the maximum material roughness considered for reflections.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_SSR_Steps steps%, refinements%</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Sets the ray-marching and refinement step counts.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_SSR_Thickness value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the depth intersection thickness.</p>
+
+    <div class="codebox"><pre class="code">PostFX_SSR_RayBias value#</pre></div>
+    <p>
+      Offsets the reflection ray start to reduce self-intersections
+      and surface acne. The default is 0.035; supported values are
+      clamped from 0.0001 to 0.25.
+    </p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_SSR_EdgeFade value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Controls fading near screen boundaries.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_SSR_Blur value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts reflection blur.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_SSR_ProbeTexture texture%</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>
+      Assigns a six-face cube texture to provide
+      additional reflection information.
+    </p>
+
+  </blockquote>
+
+  <p class="header">Directional Shadow Commands</p>
+
+  <blockquote>
+    <p>
+      These DX12-only commands configure three cascaded shadow maps
+      for the brightest directional light. Shadows require at least
+      one directional light in the scene.
+    </p>
+
+    <div class="codebox"><pre class="code">DirectionalShadows enabled%, strength#
+DirectionalShadows_Distance distance#
+DirectionalShadows_CascadeLambda value#
+DirectionalShadows_PCF radius#, bias#
+DirectionalShadows_Resolution pixels%</pre></div>
+
+    <p>
+      <b>DirectionalShadows</b> enables or disables shadows and sets
+      their strength from 0.0 to 1.0. Distance is clamped from 1 to
+      10000 world units. CascadeLambda ranges from 0.0 (uniform splits)
+      to 1.0 (logarithmic splits).
+      <br><br>
+      PCF applies a multi-sample filter to soften shadow edges. Radius
+      is clamped from 0.25 to 4.0 and depth bias from 0.00001 to 0.02.
+      Resolution selects 256, 512 or 1024 pixels per cascade. Values
+      below 512 select 256, values from 512 to 1023 select 512, and
+      values of 1024 or higher select 1024.
+    </p>
+
+    <div class="codebox"><pre class="code">DirectionalShadows 1, 0.9
+DirectionalShadows_Distance 250
+DirectionalShadows_CascadeLambda 0.65
+DirectionalShadows_PCF 1.5, 0.001
+DirectionalShadows_Resolution 1024</pre></div>
+  </blockquote>
+
+  <p class="header">God Rays Commands</p>
+
+  <blockquote>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_GodRays enabled%, intensity#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>
+      Enables or disables God Rays and sets their
+      overall intensity.
+      <br><br>
+      Use 1 to enable and 0 to disable.
+    </p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_GodRays_Intensity value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the overall light-shaft intensity.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_GodRays_Exposure value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the exposure contribution of the rays.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_GodRays_Density value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Controls the radial sampling density.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_GodRays_Decay value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Controls how light contribution decreases along the rays.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_GodRays_Weight value#</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>Adjusts the contribution of individual ray samples.</p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_GodRays_Quality quality$</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>
+      Selects the quality preset using a string value.
+      <br><br>
+      Available presets:
+    </p>
+
+    <blockquote>
+      <p>Very Low</p>
+      <p>Low</p>
+      <p>Medium</p>
+      <p>High</p>
+      <p>Very High</p>
+      <p>Ultra</p>
+      <p>High Ultra</p>
+    </blockquote>
+
+    <p>
+      Each preset selects a different ray sample count.
+      Higher quality uses more samples and generally
+      requires more GPU processing.
+    </p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_GodRays_Resolution percentage$</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>
+      Sets the God Rays rendering resolution using
+      a percentage string.
+      <br><br>
+      Valid values range from 5% to 100%.
+      <br><br>
+      For example:
+    </p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_GodRays_Resolution "25%"
+PostFX_GodRays_Resolution "50%"
+PostFX_GodRays_Resolution "75%"
+PostFX_GodRays_Resolution "100%"</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+
+    <p>
+      Lower percentages reduce the resolution used
+      by the God Rays rendering pass.
+    </p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_GodRays_Source x#, y#, manual%</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>
+      Sets the light source used for the radial
+      scattering effect.
+      <br><br>
+      When manual is set to 1, x and y define
+      the normalized screen-space source position.
+      <br><br>
+      When manual is set to 0, the renderer attempts
+      to detect the primary directional light
+      automatically.
+      <br><br>
+      Manual screen coordinates range from 0.0 to 1.0.
+    </p>
+
+  </blockquote>
+
+  <p class="header">2D Rendering</p>
+
+  <blockquote>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_Include2D enabled%</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+    <p>
+      Controls whether 2D elements are included
+      in the post-processing image.
+      <br><br>
+      Use 1 to include 2D rendering in the
+      processed image.
+      <br><br>
+      Use 0 to keep the 2D overlay separate
+      from the post-processing effects.
+    </p>
+
+  </blockquote>
+
+  <p class="header">PostFX Examples</p>
+
+  <blockquote>
+
+    <p><b>Basic PostFX Setup</b></p>
+
+    <p>
+      The following example enables HDR, Bloom,
+      Vignette and God Rays:
+    </p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+      <pre class="code">PostFX_HDR 1.0
+PostFX_HDR_ACES 1
+PostFX_Bloom 0.65, 1.0
+PostFX_Vignette 0.25
+PostFX_Vignette_Curve 1.25
+PostFX_GodRays 1, 0.75
+PostFX_GodRays_Quality "Medium"
+PostFX_GodRays_Resolution "50%"</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+
+    <p><b>Screen-Space Reflection Setup</b></p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_SSR 1, 0.65
+PostFX_SSR_RoughnessCutoff 0.5
+PostFX_SSR_MaxDistance 50.0
+PostFX_SSR_RayBias 0.035
+PostFX_SSR_Blur 0.3</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+
+    <p><b>Depth of Field Setup</b></p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_DOF 1, 1.0
+PostFX_DOF_Focus 15.0, 5.0
+PostFX_DOF_Blur 1.5, 16.0</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+
+    <p><b>Anti-Aliasing Setup</b></p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_FXAA 1
+PostFX_FXAA_Subpixel 0.75
+PostFX_FXAA_Thresholds 0.125, 0.0312</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+
+    <p><b>Disabling Effects</b></p>
+
+    <p>
+      Individual effects can be disabled without
+      disabling the other PostFX settings.
+    </p>
+
+    <table width="90%" border="0" cellspacing="0" cellpadding="0" align="center">
+      <tr>
+        <td>
+          <div class="codebox">
+            <button class="copybtn" type="button" title="Copy" aria-label="Copy" onclick="copyCode(this)">
+              <svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+                <rect x="3.2" y="2.6" width="9.6" height="11.8" rx="1.2" fill="none" stroke="#333333" stroke-width="1.3"></rect>
+                <rect x="5.6" y="1.1" width="4.8" height="3" rx="0.9" fill="#333333"></rect>
+              </svg>
+            </button>
+            <pre class="code">PostFX_GodRays 0, 0.75
+PostFX_SSR 0, 0.65
+PostFX_DOF 0, 1.0
+PostFX_MotionBlur 0, 1.0
+PostFX_FXAA 0</pre>
+          </div>
+        </td>
+      </tr>
+    </table>
+
+  </blockquote>
+
+  <p class="header">Additional Information</p>
+
+  <blockquote>
+    <p>
+      PostFX settings are independent. Changing one
+      effect does not automatically reset the settings
+      of another effect.
+      <br><br>
+      Numeric parameters are clamped to their
+      supported ranges by the renderer.
+      <br><br>
+      Quality and resolution settings for God Rays
+      use string values, while other parameters
+      generally use integer or floating-point values.
+      <br><br>
+      PostFX effects are processed by the native
+      DirectX 12 rendering pipeline and require
+      successful DX12 initialization.
+    </p>
+  </blockquote>
+
+</blockquote>
+
+</body>
+</html>

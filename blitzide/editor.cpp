@@ -2,7 +2,7 @@
 #include "stdafx.h"
 #include "blitzide.h"
 #include "editor.h"
-#include "findreplace.h"
+#include "resource.h"
 
 static bool locked;
 
@@ -15,11 +15,13 @@ BEGIN_MESSAGE_MAP( Editor,CWnd )
 	ON_WM_SETFOCUS()
 	ON_WM_KILLFOCUS()
 	ON_WM_PAINT()
+	ON_WM_CTLCOLOR()
 	ON_WM_MOUSEMOVE()
 	ON_WM_LBUTTONDOWN()
 	ON_WM_LBUTTONUP()
 	ON_CONTROL( EN_CHANGE,1,en_change )
 	ON_CONTROL( EN_UPDATE,1,en_update )
+	ON_CONTROL( EN_VSCROLL,1,en_vscroll )
 	ON_NOTIFY( EN_SELCHANGE,1,en_selchange )
 	ON_NOTIFY( EN_PROTECTED,1,en_protected )
 	ON_NOTIFY( EN_MSGFILTER,1,en_msgfilter )
@@ -79,7 +81,7 @@ DWORD CALLBACK Editor::streamOut( DWORD_PTR cookie,LPBYTE buff,LONG cnt,LONG *do
 
 Editor::Editor( EditorListener *l ):
 listener(l),sizing(false),tabber_width(170),
-fmtBusy(false),finder(0),selStart(0),selEnd(0),
+fmtBusy(false),selStart(0),selEnd(0),
 findFlags(0),d_c(0),findPosition(0),findPositionValid(false),
 findPointCursor(false),lastObservedSelectionStart(0),lastObservedSelectionEnd(0),
 observedSelectionValid(false),lineToFmt(-1){
@@ -90,11 +92,21 @@ observedSelectionValid(false),lineToFmt(-1){
 }
 
 Editor::~Editor(){
-	if( finder ){
-		finder->detachEditor();
-		if( finder->GetSafeHwnd() ) finder->DestroyWindow();
-		finder=0;
+}
+
+void Editor::applyEditorColors(){
+	editCtrl.SetBackgroundColor(FALSE,prefs.rgb_bkgrnd);
+	editBackgroundBrush.DeleteObject();
+	editBackgroundBrush.CreateSolidBrush(prefs.rgb_bkgrnd);
+	Invalidate(TRUE); editCtrl.Invalidate(TRUE);
+}
+
+HBRUSH Editor::OnCtlColor(CDC *dc,CWnd *wnd,UINT controlColor){
+	if(wnd==&editCtrl){
+		dc->SetBkColor(prefs.rgb_bkgrnd);
+		return (HBRUSH)editBackgroundBrush.GetSafeHandle();
 	}
+	return CWnd::OnCtlColor(dc,wnd,controlColor);
 }
 
 void Editor::resized(){
@@ -105,7 +117,7 @@ void Editor::resized(){
 		if( tabber_width<4 ) tabber_width=4;
 		else if( w-64>0 && tabber_width>w-64 ) tabber_width=w-64;
 	}
-	editCtrl.MoveWindow( x,y,w-tabber_width-4,y+h );
+	editCtrl.MoveWindow( x+42,y,w-tabber_width-46,y+h );
 	tabber.MoveWindow( w-tabber_width+4,y,tabber_width-4,y+h );
 }
 
@@ -116,10 +128,35 @@ void Editor::OnPaint(){
 	GetClientRect( &r );
 	int x=0,y=0,w=r.Width(),h=r.Height();
 
+	// Line number gutter. GetCharPos returns the actual displayed position of
+	// each logical line, so wrapped and vertically scrolled text stays aligned.
+	CRect gutter(0,0,40,h);
+	dc.FillSolidRect(&gutter,RGB(225,225,225));
+	dc.SetBkMode(TRANSPARENT);
+	dc.SetTextColor(RGB(90,90,90));
+	CFont *oldFont=dc.SelectObject(&prefs.editFont);
+	int firstLine=editCtrl.GetFirstVisibleLine();
+	int lineCount=editCtrl.GetLineCount();
+	for(int line=firstLine;line<lineCount;++line){
+		int charIndex=editCtrl.LineIndex(line);
+		if(charIndex<0) break;
+		CPoint pos=editCtrl.GetCharPos(charIndex);
+		if(pos.y>=h) break;
+		if(pos.y>=0){
+			CString number;
+			number.Format(_T("%d"),line+1);
+			CRect numberRect(0,pos.y,34,pos.y+20);
+			dc.DrawText(number,&numberRect,DT_RIGHT|DT_SINGLELINE|DT_NOPREFIX);
+		}
+	}
+	dc.SelectObject(oldFont);
+	dc.FillSolidRect(40,0,1,h,RGB(190,190,190));
+
 	x=w-tabber_width-4;
 	w=8;
 
-	CBrush br( GetSysColor( COLOR_3DFACE ) );
+	COLORREF chrome=GetSysColor(COLOR_3DFACE);
+	CBrush br( chrome );
 	CRect tr( x,y,x+w,y+h );
 	dc.FillRect( &tr,&br );
 
@@ -199,7 +236,7 @@ int Editor::OnCreate( LPCREATESTRUCT cs ){
 		ES_MULTILINE|ES_AUTOHSCROLL|ES_AUTOVSCROLL|ES_NOHIDESEL,
 		r,this,1 );
 	editCtrl.SetFont( &prefs.editFont );
-	editCtrl.SetBackgroundColor( false,prefs.rgb_bkgrnd );
+	editCtrl.SetBackgroundColor(FALSE,prefs.rgb_bkgrnd);
 	editCtrl.SetDefaultCharFormat( fmt );
 	editCtrl.SetEventMask( ENM_CHANGE|ENM_PROTECTED|ENM_KEYEVENTS|ENM_MOUSEEVENTS|ENM_SELCHANGE );
 	editCtrl.SetParaFormat( pf );
@@ -239,6 +276,7 @@ int Editor::OnCreate( LPCREATESTRUCT cs ){
 	tabber.insert( 0,&funcList,"funcs" );
 	tabber.insert( 1,&typeList,"types" );
 	tabber.insert( 2,&labsList,"labels" );
+	applyEditorColors();
 
 	cursorMoved();
 
@@ -298,6 +336,38 @@ bool Editor::getText( ostream &out ){
 	es.pfnCallback=static_cast<EDITSTREAMCALLBACK>(&Editor::streamOut);
 	editCtrl.StreamOut( SF_TEXT,es );
 	return es.dwError==0;
+}
+
+string Editor::getPlainText(){
+	ostringstream out;
+	getText(out);
+	return out.str();
+}
+
+void Editor::setPlainText( const string &text,int cursor,int selectionStart,int selectionEnd ){
+	editCtrl.SetWindowText(text.c_str());
+	int length=editCtrl.GetTextLength();
+	if(cursor<0) cursor=0;
+	if(cursor>length) cursor=length;
+	selectionStart=max(0,min(selectionStart,length));
+	selectionEnd=max(0,min(selectionEnd,length));
+	if(selectionStart==selectionEnd) editCtrl.SetSel(cursor,cursor);
+	else editCtrl.SetSel(selectionStart,selectionEnd);
+	editCtrl.SetModify(true);
+	fixFmt(false);
+	cursorMoved();
+}
+
+int Editor::getTextCursor(){long start,end;editCtrl.GetSel(start,end);return (int)end;}
+void Editor::getTextSelection(int &start,int &end){long a=0,b=0;editCtrl.GetSel(a,b);start=(int)a;end=(int)b;}
+
+void Editor::setTextSelection(int cursor,int selectionStart,int selectionEnd){
+	int length=editCtrl.GetTextLength();
+	cursor=max(0,min(cursor,length));selectionStart=max(0,min(selectionStart,length));selectionEnd=max(0,min(selectionEnd,length));
+	long currentStart,currentEnd;editCtrl.GetSel(currentStart,currentEnd);
+	long targetStart=selectionStart==selectionEnd?cursor:selectionStart;
+	long targetEnd=selectionStart==selectionEnd?cursor:selectionEnd;
+	if(currentStart!=targetStart||currentEnd!=targetEnd) editCtrl.SetSel(targetStart,targetEnd);
 }
 
 void Editor::cut(){
@@ -375,26 +445,11 @@ void Editor::print(){
 }
 
 void Editor::find(){
-	if( finder && finder->GetSafeHwnd() ){
-		finder->SetForegroundWindow();
-		return;
-	}
-	finder=new FindReplaceDialog(this);
-	if( !finder->CreateModeless(this) ){
-		delete finder;
-		finder=0;
-		AfxMessageBox("Unable to create the Find and Replace dialog.",MB_ICONWARNING|MB_OK);
-		return;
-	}
-	finder->ShowWindow(SW_SHOW);
+	CWnd *frame=GetParent();while(frame&&frame->GetParent())frame=frame->GetParent();if(frame)frame->SendMessage(WM_COMMAND,ID_FIND,0);
 }
 
 void Editor::replace(){
-	find();
-}
-
-bool Editor::canFind(){
-	return finder==0;
+	CWnd *frame=GetParent();while(frame&&frame->GetParent())frame=frame->GetParent();if(frame)frame->SendMessage(WM_COMMAND,ID_REPLACE,0);
 }
 
 bool Editor::findNext( bool wrap ){
@@ -403,7 +458,7 @@ bool Editor::findNext( bool wrap ){
 		return false;
 	}
 	return performFind(findTextBuffer,(findFlags&FR_MATCHCASE)!=0,
-	                   (findFlags&FR_WHOLEWORD)!=0,findPointCursor,wrap);
+	                   (findFlags&FR_WHOLEWORD)!=0,findPointCursor,wrap,false);
 }
 
 bool Editor::locateNext(const string &text,int flags,bool wrap,long &matchStart,long &matchEnd){
@@ -449,7 +504,7 @@ bool Editor::locateNext(const string &text,int flags,bool wrap,long &matchStart,
 	return false;
 }
 
-bool Editor::performFind(const string &text,bool matchCase,bool wholeWord,bool pointCursor,bool wrap){
+bool Editor::performFind(const string &text,bool matchCase,bool wholeWord,bool pointCursor,bool wrap,bool showMessage){
 	if(text.empty()) return false;
 	int flags=0;
 	if(matchCase) flags|=FR_MATCHCASE;
@@ -457,7 +512,7 @@ bool Editor::performFind(const string &text,bool matchCase,bool wholeWord,bool p
 	long matchStart=0,matchEnd=0;
 	if(!locateNext(text,flags,wrap,matchStart,matchEnd)){
 		string message="Can't find \""+text+"\"";
-		MessageBox(message.c_str(),"Text not found",MB_ICONINFORMATION|MB_OK);
+		if(showMessage)MessageBox(message.c_str(),"Text not found",MB_ICONINFORMATION|MB_OK);
 		return false;
 	}
 	findTextBuffer=text;
@@ -475,7 +530,7 @@ bool Editor::performFind(const string &text,bool matchCase,bool wholeWord,bool p
 }
 
 bool Editor::performReplaceNext(const string &text,const string &replacement,
-								bool matchCase,bool wholeWord,bool pointCursor){
+								bool matchCase,bool wholeWord,bool pointCursor,bool showMessage){
 	if(text.empty()) return false;
 	int flags=0;
 	if(matchCase) flags|=FR_MATCHCASE;
@@ -483,7 +538,7 @@ bool Editor::performReplaceNext(const string &text,const string &replacement,
 	long matchStart=0,matchEnd=0;
 	if(!locateNext(text,flags,true,matchStart,matchEnd)){
 		string message="Can't find \""+text+"\"";
-		MessageBox(message.c_str(),"Text not found",MB_ICONINFORMATION|MB_OK);
+		if(showMessage)MessageBox(message.c_str(),"Text not found",MB_ICONINFORMATION|MB_OK);
 		return false;
 	}
 	long oldStart=0,oldEnd=0;
@@ -513,10 +568,6 @@ bool Editor::performReplaceNext(const string &text,const string &replacement,
 	}
 	observedSelectionValid=true;
 	return true;
-}
-
-void Editor::findDialogClosed(FindReplaceDialog *dialog){
-	if(finder==dialog) finder=0;
 }
 
 void Editor::hilight( int pos ){
@@ -597,6 +648,12 @@ void Editor::addKeyword( const string &s ){
 	keyWordMap[t]=s;
 }
 
+bool Editor::isKeyword( const string &s ){
+	string key=s;
+	for( size_t i=0;i<key.size();++i ) key[i]=(char)tolower((unsigned char)key[i]);
+	return keyWordMap.find(key)!=keyWordMap.end();
+}
+
 /************************************************* PRIVATE ***********************************************/
 
 void Editor::caret(){
@@ -650,6 +707,11 @@ void Editor::cursorMoved(){
 
 void Editor::en_update(){
 	caret();
+	InvalidateRect(CRect(0,0,41,GetSystemMetrics(SM_CYSCREEN)),FALSE);
+}
+
+void Editor::en_vscroll(){
+	InvalidateRect(CRect(0,0,41,GetSystemMetrics(SM_CYSCREEN)),FALSE);
 }
 
 void Editor::en_msgfilter( NMHDR *nmhdr,LRESULT *result ){
@@ -668,10 +730,9 @@ void Editor::en_msgfilter( NMHDR *nmhdr,LRESULT *result ){
 		ClientToScreen( &p );
 
 		CMenu *menu=blitzIDE.mainFrame->GetMenu();
-
-		CMenu *edit=menu->GetSubMenu(1);
-
-		edit->TrackPopupMenu( TPM_LEFTALIGN,p.x,p.y,blitzIDE.mainFrame );
+		if(menu){
+			if(CMenu *edit=menu->GetSubMenu(1)) edit->TrackPopupMenu(TPM_LEFTALIGN,p.x,p.y,blitzIDE.mainFrame);
+		}
 
 	}else if( msg->msg==WM_CHAR ){
 		if( msg->wParam=='\t' ){

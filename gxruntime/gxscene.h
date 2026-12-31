@@ -74,11 +74,14 @@ public:
 		float color[3];
 		float shininess,alpha;
 		float roughness,metallic;
+		int direct12PBR;
 		int blend,fx;
 		struct TexState{
 			gxCanvas *canvas;
 			const Matrix *matrix;
 			int blend,flags;
+			int direct12Map,direct12Channel;
+			float direct12Intensity;
 			DWORD bumpEnvMat[2][2];
 			DWORD bumpEnvScale;
 			DWORD bumpEnvOffset;

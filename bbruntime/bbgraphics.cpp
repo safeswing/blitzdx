@@ -621,6 +621,7 @@ void bbPostFXHDRSaturation(float v){ bbPostFXParameter(gxGraphics::POSTFX_HDR_SA
 void bbPostFXHDRVibrance(float v){ bbPostFXParameter(gxGraphics::POSTFX_HDR_VIBRANCE,v); }
 void bbPostFXHDRWhiteBalance(float r,float g,float b){ bbPostFXParameter(gxGraphics::POSTFX_HDR_WHITE_BALANCE,r,g,b); }
 void bbPostFXHDRTint(float r,float g,float b){ bbPostFXParameter(gxGraphics::POSTFX_HDR_TINT,r,g,b); }
+void bbPostFXHDRACES(int enabled){ bbPostFXParameter(gxGraphics::POSTFX_HDR_ACES,(float)enabled); }
 void bbPostFXBloomSoftKnee(float v){ bbPostFXParameter(gxGraphics::POSTFX_BLOOM_SOFT_KNEE,v); }
 void bbPostFXBloomRadius(float v){ bbPostFXParameter(gxGraphics::POSTFX_BLOOM_RADIUS,v); }
 void bbPostFXBloomTint(float r,float g,float b){ bbPostFXParameter(gxGraphics::POSTFX_BLOOM_TINT,r,g,b); }
@@ -633,6 +634,7 @@ void bbPostFXVignetteRoundness(float v){ bbPostFXParameter(gxGraphics::POSTFX_VI
 void bbPostFXVignetteCenter(float x,float y){ bbPostFXParameter(gxGraphics::POSTFX_VIGNETTE_CENTER,x,y); }
 void bbPostFXVignetteColor(int r,int g,int b){ bbPostFXParameter(gxGraphics::POSTFX_VIGNETTE_COLOR,(float)r,(float)g,(float)b); }
 void bbPostFXVignetteDesaturation(float v){ bbPostFXParameter(gxGraphics::POSTFX_VIGNETTE_DESATURATION,v); }
+void bbPostFXVignetteCurve(float v){ bbPostFXParameter(gxGraphics::POSTFX_VIGNETTE_CURVE,v); }
 void bbPostFXCAStartRadius(float v){ bbPostFXParameter(gxGraphics::POSTFX_CA_START_RADIUS,v); }
 void bbPostFXCAFalloff(float v){ bbPostFXParameter(gxGraphics::POSTFX_CA_FALLOFF,v); }
 void bbPostFXCADirection(float angle,int mode){ bbPostFXParameter(gxGraphics::POSTFX_CA_DIRECTION,angle,(float)mode); }
@@ -649,6 +651,15 @@ void bbPostFXDOFNearFarScale(float nearScale,float farScale){ bbPostFXParameter(
 void bbPostFXDOFHighlightBoost(float boost,float threshold){ bbPostFXParameter(gxGraphics::POSTFX_DOF_HIGHLIGHT,boost,threshold); }
 void bbPostFXDOFBladeCount(int count){ bbPostFXParameter(gxGraphics::POSTFX_DOF_BLADE_COUNT,(float)count); }
 void bbPostFXDOFAnamorphic(float amount){ bbPostFXParameter(gxGraphics::POSTFX_DOF_ANAMORPHIC,amount); }
+void bbPostFXGodRays(int enabled,float intensity){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_ENABLED,(float)enabled,intensity); }
+void bbPostFXGodRaysIntensity(float value){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_INTENSITY,value); }
+void bbPostFXGodRaysExposure(float value){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_EXPOSURE,value); }
+void bbPostFXGodRaysDensity(float value){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_DENSITY,value); }
+void bbPostFXGodRaysDecay(float value){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_DECAY,value); }
+void bbPostFXGodRaysWeight(float value){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_WEIGHT,value); }
+void bbPostFXGodRaysQuality(BBStr *quality){ if(gx_graphics && quality) gx_graphics->setDX12PostFXGodRaysQuality(quality->c_str()); }
+void bbPostFXGodRaysResolution(BBStr *percentage){ if(gx_graphics && percentage) gx_graphics->setDX12PostFXGodRaysResolution(percentage->c_str()); }
+void bbPostFXGodRaysSource(float x,float y,int manual){ bbPostFXParameter(gxGraphics::POSTFX_GOD_RAYS_SOURCE,x,y,(float)manual); }
 void bbPostFXMotionBlur(int enabled,float intensity){ bbPostFXParameter(gxGraphics::POSTFX_MOTION_BLUR_ENABLED,(float)enabled,intensity); }
 void bbPostFXMotionBlurShutterAngle(float angle){ bbPostFXParameter(gxGraphics::POSTFX_MOTION_BLUR_SHUTTER,angle); }
 void bbPostFXMotionBlurSamples(int samples){ bbPostFXParameter(gxGraphics::POSTFX_MOTION_BLUR_SAMPLES,(float)samples); }
@@ -664,6 +675,12 @@ void bbPostFXSSRSteps(int steps,int refinements){ bbPostFXParameter(gxGraphics::
 void bbPostFXSSRThickness(float value){ bbPostFXParameter(gxGraphics::POSTFX_SSR_THICKNESS,value); }
 void bbPostFXSSREdgeFade(float value){ bbPostFXParameter(gxGraphics::POSTFX_SSR_EDGE_FADE,value); }
 void bbPostFXSSRBlur(float value){ bbPostFXParameter(gxGraphics::POSTFX_SSR_BLUR,value); }
+void bbPostFXSSRRayBias(float value){ bbPostFXParameter(gxGraphics::POSTFX_SSR_RAY_BIAS,value); }
+void bbDirectionalShadows(int enabled,float strength){ bbPostFXParameter(gxGraphics::POSTFX_DIRECTIONAL_SHADOWS,(float)enabled,strength); }
+void bbDirectionalShadowsDistance(float distance){ bbPostFXParameter(gxGraphics::POSTFX_SHADOW_DISTANCE,distance); }
+void bbDirectionalShadowsCascadeLambda(float lambda){ bbPostFXParameter(gxGraphics::POSTFX_SHADOW_CASCADE_LAMBDA,lambda); }
+void bbDirectionalShadowsPCF(float radius,float bias){ bbPostFXParameter(gxGraphics::POSTFX_SHADOW_PCF,radius,bias); }
+void bbDirectionalShadowsResolution(int pixels){ bbPostFXParameter(gxGraphics::POSTFX_SHADOW_RESOLUTION,(float)pixels); }
 
 void bbColor( int r,int g,int b ){
 	gx_canvas->setColor( curr_color=(r<<16)|(g<<8)|b );
@@ -1416,8 +1433,8 @@ void graphics_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "#GammaGreen%green",bbGammaGreen );
 	rtSym( "#GammaBlue%blue",bbGammaBlue );
 
-	rtSym( "%FrontBuffer",bbFrontBuffer );
-	rtSym( "%BackBuffer",bbBackBuffer );
+	rtSym( "@FrontBuffer",bbFrontBuffer );
+	rtSym( "@BackBuffer",bbBackBuffer );
 	rtSym( "%ScanLine",bbScanLine );
 	rtSym( "VWait%frames=1",bbVWait );
 	rtSym( "Flip%vwait=1",bbFlip );
@@ -1426,8 +1443,8 @@ void graphics_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "%GraphicsDepth",bbGraphicsDepth );
 
 	//buffer management
-	rtSym( "SetBuffer%buffer",bbSetBuffer );
-	rtSym( "%GraphicsBuffer",bbGraphicsBuffer );
+	rtSym( "SetBuffer@buffer",bbSetBuffer );
+	rtSym( "@GraphicsBuffer",bbGraphicsBuffer );
 	rtSym( "%LoadBuffer%buffer$bmpfile",bbLoadBuffer );
 	rtSym( "%SaveBuffer%buffer$bmpfile",bbSaveBuffer );
 	rtSym( "BufferDirty%buffer",bbBufferDirty );
@@ -1462,6 +1479,7 @@ void graphics_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "PostFX_HDR_Vibrance#value",bbPostFXHDRVibrance );
 	rtSym( "PostFX_HDR_WhiteBalance#red#green#blue",bbPostFXHDRWhiteBalance );
 	rtSym( "PostFX_HDR_Tint#red#green#blue",bbPostFXHDRTint );
+	rtSym( "PostFX_HDR_ACES%enabled",bbPostFXHDRACES );
 	rtSym( "PostFX_Bloom_SoftKnee#value",bbPostFXBloomSoftKnee );
 	rtSym( "PostFX_Bloom_Radius#value",bbPostFXBloomRadius );
 	rtSym( "PostFX_Bloom_Tint#red#green#blue",bbPostFXBloomTint );
@@ -1474,6 +1492,7 @@ void graphics_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "PostFX_Vignette_Center#x#y",bbPostFXVignetteCenter );
 	rtSym( "PostFX_Vignette_Color%red%green%blue",bbPostFXVignetteColor );
 	rtSym( "PostFX_Vignette_Desaturation#value",bbPostFXVignetteDesaturation );
+	rtSym( "PostFX_Vignette_Curve#value=1.0",bbPostFXVignetteCurve );
 	rtSym( "PostFX_CA_StartRadius#value",bbPostFXCAStartRadius );
 	rtSym( "PostFX_CA_Falloff#value",bbPostFXCAFalloff );
 	rtSym( "PostFX_CA_Direction#angleDegrees%mode",bbPostFXCADirection );
@@ -1499,6 +1518,15 @@ void graphics_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "PostFX_DOF_HighlightBoost#boost#threshold",bbPostFXDOFHighlightBoost );
 	rtSym( "PostFX_DOF_BladeCount%count",bbPostFXDOFBladeCount );
 	rtSym( "PostFX_DOF_Anamorphic#amount",bbPostFXDOFAnamorphic );
+	rtSym( "PostFX_GodRays%enabled#intensity",bbPostFXGodRays );
+	rtSym( "PostFX_GodRays_Intensity#value",bbPostFXGodRaysIntensity );
+	rtSym( "PostFX_GodRays_Exposure#value",bbPostFXGodRaysExposure );
+	rtSym( "PostFX_GodRays_Density#value",bbPostFXGodRaysDensity );
+	rtSym( "PostFX_GodRays_Decay#value",bbPostFXGodRaysDecay );
+	rtSym( "PostFX_GodRays_Weight#value",bbPostFXGodRaysWeight );
+	rtSym( "PostFX_GodRays_Quality$quality",bbPostFXGodRaysQuality );
+	rtSym( "PostFX_GodRays_Resolution$percentage",bbPostFXGodRaysResolution );
+	rtSym( "PostFX_GodRays_Source#x#y%manual",bbPostFXGodRaysSource );
 	rtSym( "PostFX_MotionBlur%enabled#intensity",bbPostFXMotionBlur );
 	rtSym( "PostFX_MotionBlur_ShutterAngle#degrees",bbPostFXMotionBlurShutterAngle );
 	rtSym( "PostFX_MotionBlur_Samples%samples",bbPostFXMotionBlurSamples );
@@ -1515,6 +1543,12 @@ void graphics_link( void (*rtSym)( const char *sym,void *pc ) ){
 	rtSym( "PostFX_SSR_Thickness#value",bbPostFXSSRThickness );
 	rtSym( "PostFX_SSR_EdgeFade#value",bbPostFXSSREdgeFade );
 	rtSym( "PostFX_SSR_Blur#value",bbPostFXSSRBlur );
+	rtSym( "PostFX_SSR_RayBias#value=0.035",bbPostFXSSRRayBias );
+	rtSym( "DirectionalShadows%enabled#strength=1.0",bbDirectionalShadows );
+	rtSym( "DirectionalShadows_Distance#distance=250.0",bbDirectionalShadowsDistance );
+	rtSym( "DirectionalShadows_CascadeLambda#value=0.65",bbDirectionalShadowsCascadeLambda );
+	rtSym( "DirectionalShadows_PCF#radius=1.0#bias=0.0015",bbDirectionalShadowsPCF );
+	rtSym( "DirectionalShadows_Resolution%pixels=1024",bbDirectionalShadowsResolution );
 	rtSym( "PostFX_SSR_ProbeTexture%texture",bbPostFXSSRProbeTexture );
 	rtSym( "Color%red%green%blue",bbColor );
 	rtSym( "GetColor%x%y",bbGetColor );

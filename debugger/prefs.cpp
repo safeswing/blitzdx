@@ -9,7 +9,15 @@
 Prefs prefs;
 
 void Prefs::open(){
-	homeDir=getenv( "blitzpath" );
+	const char *blitzPath=getenv( "blitzpath" );
+	homeDir=blitzPath ? blitzPath : "";
+	const string localCfg=homeDir+"/cfg";
+	if(GetFileAttributesA(localCfg.c_str())==INVALID_FILE_ATTRIBUTES){
+		const string x64Home=homeDir+"/bin/x64";
+		const string x64Cfg=x64Home+"/cfg";
+		DWORD attributes=GetFileAttributesA(x64Cfg.c_str());
+		if(attributes!=INVALID_FILE_ATTRIBUTES && (attributes&FILE_ATTRIBUTE_DIRECTORY)) homeDir=x64Home;
+	}
 	
 	setDefault();
 

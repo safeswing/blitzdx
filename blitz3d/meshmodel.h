@@ -29,6 +29,9 @@ public:
 
 	//boned mesh!
 	void createBones();
+	void createBones( const vector<Transform> &inverseBindTransforms );
+	void setSkeletonAnimator( Animator *animator );
+	bool hasBones()const{ return surf_bones.size()!=0; }
 
 	//MeshModel interface
 	Surface *createSurface( const Brush &b );
@@ -56,6 +59,7 @@ private:
 	vector<Brush> brushes;
 
 	vector<Surface::Bone> surf_bones;
+	Animator *skeleton_animator;
 
 	MeshModel &operator=(const MeshModel &);
 };

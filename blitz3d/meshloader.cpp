@@ -47,6 +47,7 @@ void MeshLoader::addTriangle( const int verts[3],const Brush &b ){
 }
 
 void MeshLoader::addBone( int n,float w,int b ){
+	if( !ml_mesh || n<0 || n>=ml_mesh->verts.size() || b<0 || b>=255 || w<=0.0f ) return;
 	Surface::Vertex &v=ml_mesh->verts[n];
 	int i;
 	for( i=0;i<MAX_SURFACE_BONES;++i ){
@@ -92,6 +93,11 @@ void MeshLoader::endMesh( MeshModel *mesh ){
 			for( j=0;j<MAX_SURFACE_BONES;++j ){
 				if( v.bone_bones[j]==255 ) break;
 				t+=v.bone_weights[j];
+			}
+			if( t<=0.0f ){
+				memset(v.bone_bones,255,sizeof(v.bone_bones));
+				memset(v.bone_weights,0,sizeof(v.bone_weights));
+				continue;
 			}
 			if( j>max_bones ) max_bones=j;
 			t=1.0f/t;

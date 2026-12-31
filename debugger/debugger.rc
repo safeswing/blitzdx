@@ -21,6 +21,8 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_NZ
 #pragma code_page(1252)
 #endif //_WIN32
 
+IDB_BITMAP1 BITMAP "dbg_toolbar.bmp"
+
 #ifdef APSTUDIO_INVOKED
 /////////////////////////////////////////////////////////////////////////////
 //

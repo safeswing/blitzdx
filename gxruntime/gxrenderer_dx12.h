@@ -12,7 +12,10 @@ struct gxRendererDX12Impl;
 class gxMesh;
 class gxCanvas;
 
-enum{ GX_DX12_RENDER_FEATURE_FLIPPED_TRIS=0x00010000 };
+enum{
+    GX_DX12_RENDER_FEATURE_FLIPPED_TRIS=0x00010000,
+    GX_DX12_RENDER_FEATURE_PBR=0x00020000
+};
 
 // Pixel-space 2D vertex submitted by gxCanvas. color is ARGB8, UVs are
 // normalized to the source canvas, and x/y are in display-canvas pixels.
@@ -28,9 +31,11 @@ struct gxDX12TextureStage{
     int flags;
     int blend;
     int cubeMode;
+    int direct12Map,direct12Channel;
+    float direct12Intensity;
     bool hasMatrix;
     float matrix[4][3];
-    gxDX12TextureStage():canvas(0),flags(0),blend(0),cubeMode(0),hasMatrix(false){
+    gxDX12TextureStage():canvas(0),flags(0),blend(0),cubeMode(0),direct12Map(0),direct12Channel(0),direct12Intensity(1.0f),hasMatrix(false){
         memset(matrix,0,sizeof(matrix));
         matrix[0][0]=1.0f; matrix[1][1]=1.0f; matrix[3][2]=1.0f;
     }
@@ -96,6 +101,9 @@ public:
     void clear(float red,float green,float blue,float alpha,bool clearColor,bool clearDepth);
     bool drawMesh(const gxMesh &mesh,int firstVertex,int vertexCount,int firstTriangle,int triangleCount,
                   const float *world,const float *view,const float *projection);
+    // Flushes the current camera's queued geometry. Called by gxScene::end
+    // after all casters are known, before the 2D overlay is submitted.
+    bool flushScene();
     // Submit a triangle list in pixel coordinates to the current DX12
     // framebuffer (swapchain or selected offscreen target). A null texture draws vertex colors; color-keyed blits discard
     // the source mask color in the pixel shader. The clip rectangle is a
@@ -138,6 +146,8 @@ public:
 
 private:
     gxRendererDX12Impl *impl;
+    bool drawMeshImmediate(const gxMesh &mesh,int firstVertex,int vertexCount,int firstTriangle,int triangleCount,
+                           const float *world,const float *view,const float *projection);
 
     gxRendererDX12(const gxRendererDX12 &);
     gxRendererDX12 &operator=(const gxRendererDX12 &);

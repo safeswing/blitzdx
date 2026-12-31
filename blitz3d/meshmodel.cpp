@@ -161,11 +161,11 @@ struct MeshModel::Rep : public Surface::Monitor{
 };
 
 MeshModel::MeshModel():
-rep( d_new Rep() ),brush_changes(0){
+rep( d_new Rep() ),brush_changes(0),skeleton_animator(0){
 }
 
 MeshModel::MeshModel( const MeshModel &t ):Model( t ),
-rep( t.rep ),brush_changes( rep->brush_changes-1 ){
+rep( t.rep ),brush_changes( rep->brush_changes-1 ),skeleton_animator(0){
 	++rep->ref_cnt;
 	surf_bones.resize( t.surf_bones.size() );
 	/*
@@ -196,8 +196,12 @@ void MeshModel::setRenderBrush( const Brush &b ){
 }
 
 void MeshModel::createBones(){
+	Animator *animator=getAnimator();
+	if( !animator ) animator=skeleton_animator;
+	if( !animator ) return;
 	setRenderSpace( RENDER_SPACE_WORLD );
-	const vector<Object*> &bones=getAnimator()->getObjects();
+	const vector<Object*> &bones=animator->getObjects();
+	if( bones.empty() ) return;
 
 	surf_bones.resize( bones.size() );
 
@@ -206,6 +210,25 @@ void MeshModel::createBones(){
 	for( int k=0;k<bones.size();++k ){
 		rep->bone_tforms[k]=-bones[k]->getWorldTform();
 	}
+}
+
+void MeshModel::createBones( const vector<Transform> &inverseBindTransforms ){
+	Animator *animator=getAnimator();
+	if( !animator ) animator=skeleton_animator;
+	if( !animator ) return;
+	setRenderSpace( RENDER_SPACE_WORLD );
+	const vector<Object*> &bones=animator->getObjects();
+	if( bones.empty() ) return;
+	surf_bones.resize( bones.size() );
+	rep->bone_tforms.resize( bones.size() );
+	for( int k=0;k<bones.size();++k ){
+		if( k<(int)inverseBindTransforms.size() ) rep->bone_tforms[k]=inverseBindTransforms[k];
+		else rep->bone_tforms[k]=-bones[k]->getWorldTform();
+	}
+}
+
+void MeshModel::setSkeletonAnimator( Animator *animator ){
+	skeleton_animator=animator;
 }
 
 bool MeshModel::render( const RenderContext &rc ){
@@ -237,7 +260,11 @@ bool MeshModel::render( const RenderContext &rc ){
 	}
 
 	//OK, its boned!
-	const vector<Object*> &bones=getAnimator()->getObjects();
+	Animator *animator=getAnimator();
+	if( !animator ) animator=skeleton_animator;
+	if( !animator ) return false;
+	const vector<Object*> &bones=animator->getObjects();
+	if( bones.size()!=surf_bones.size() || bones.size()!=rep->bone_tforms.size() ) return false;
 
 	int k;
 	for( k=0;k<bones.size();++k ){

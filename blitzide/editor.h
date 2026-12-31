@@ -6,7 +6,6 @@
 #include "funclist.h"
 
 class Editor;
-class FindReplaceDialog;
 
 class EditorListener{
 public:
@@ -20,6 +19,7 @@ public:
 
 	void setName( const string &f );
 	void setModified( bool n );
+	void applyEditorColors();
 	bool setText( istream &in );
 	void setCursor( int pos );
 
@@ -28,12 +28,10 @@ public:
 	void paste();
 	void find();
 	void replace();
-	bool canFind();
 	bool findNext( bool wrap );
-	bool performFind( const string &text,bool matchCase,bool wholeWord,bool pointCursor,bool wrap );
+	bool performFind( const string &text,bool matchCase,bool wholeWord,bool pointCursor,bool wrap,bool showMessage=true );
 	bool performReplaceNext( const string &text,const string &replacement,
-	                         bool matchCase,bool wholeWord,bool pointCursor );
-	void findDialogClosed( FindReplaceDialog *dialog );
+	                         bool matchCase,bool wholeWord,bool pointCursor,bool showMessage=true );
 	string getFindText()const{ return findTextBuffer; }
 	string getReplaceText()const{ return replaceTextBuffer; }
 	void print();
@@ -48,11 +46,17 @@ public:
 	string getKeyword();
 	bool getModified();
 	bool getText( ostream &out );
+	string getPlainText();
+	void setPlainText( const string &text,int cursor,int selectionStart,int selectionEnd );
+	void setTextSelection(int cursor,int selectionStart,int selectionEnd);
+	int getTextCursor();
+	void getTextSelection(int &start,int &end);
 	void getCursor( int *row,int *col );
 	bool canCutCopy();
 	bool canPaste();
 
 	static void addKeyword( const string &s );
+	static bool isKeyword( const string &s );
 
 DECLARE_DYNAMIC( Editor )
 DECLARE_MESSAGE_MAP()
@@ -62,11 +66,13 @@ DECLARE_MESSAGE_MAP()
 	afx_msg void OnSetFocus( CWnd *wnd );
 	afx_msg void OnKillFocus( CWnd *wnd );
 	afx_msg void OnPaint();
+	afx_msg HBRUSH OnCtlColor(CDC *dc,CWnd *wnd,UINT controlColor);
 	afx_msg void OnMouseMove( UINT flags,CPoint p );
 	afx_msg void OnLButtonDown( UINT flags,CPoint p );
 	afx_msg void OnLButtonUp( UINT flags,CPoint p );
 	afx_msg void en_change();
 	afx_msg void en_update();
+	afx_msg void en_vscroll();
 	afx_msg void en_selchange( NMHDR *nmhdr,LRESULT *result );
 	afx_msg void en_protected( NMHDR *nmhdr,LRESULT *result );
 	afx_msg void en_msgfilter( NMHDR *nmhdr,LRESULT *result );
@@ -75,7 +81,6 @@ private:
 	EditorListener *listener;
 
 	string name;
-	FindReplaceDialog *finder;
 	string findTextBuffer,replaceTextBuffer;
 	long selStart,selEnd;
 	int findFlags,d_c;
@@ -102,6 +107,7 @@ private:
 	Tabber tabber;
 	FuncList funcList,typeList,labsList;
 	CRichEditCtrl editCtrl;
+	CBrush editBackgroundBrush;
 
 	void funcSelected( int line );
 	void currentSet( Tabber *tabber,int index );

@@ -4,8 +4,8 @@
 
 static TNodeValueKind valueKindForType(Type *type) {
 	if (type == Type::float_type) return TVK_FLOAT32;
-	if (type == Type::string_type || type == Type::null_type ||
-		type->structType() || type->vectorType()) return TVK_POINTER;
+	if (type == Type::string_type || type == Type::null_type || type == Type::native_pointer_type ||
+		type->structType() || type->vectorType() || type->listType()) return TVK_POINTER;
 	return TVK_INT32;
 }
 
@@ -27,6 +27,7 @@ TNode *VarNode::load( Codegen *g ){
 TNode *VarNode::store( Codegen *g,TNode *n ){
 	TNode *t=translate( g );
 	if( sem_type->structType() ) return call( "__bbObjStore",t,n );
+	if( sem_type->listType() ) return call( "__bbListStore",t,n );
 	if( sem_type==Type::string_type ) return call( "__bbStrStore",t,n );
 	TNode *dest=mem( t );
 	dest->valueKind=valueKindForType(sem_type);
@@ -59,7 +60,7 @@ TNode *DeclVarNode::store( Codegen *g,TNode *n ){
 }
 
 bool DeclVarNode::isObjParam(){
-	return sem_type->structType() && sem_decl->kind==DECL_PARAM;
+	return (sem_type->structType() || sem_type->listType()) && sem_decl->kind==DECL_PARAM;
 }
 
 ///////////////
@@ -68,7 +69,9 @@ bool DeclVarNode::isObjParam(){
 void IdentVarNode::semant( Environ *e ){
 	if( sem_decl ) return;
 	Type *t=tagType( tag,e );if( !t ) t=Type::int_type;
-	if( sem_decl=e->findDecl( ident ) ){
+	sem_decl=e->findDecl( ident );
+	if( !sem_decl && namespaceFallback.size() ) sem_decl=e->findDecl(namespaceFallback+ident);
+	if( sem_decl ){
 		if( !(sem_decl->kind&(DECL_GLOBAL|DECL_LOCAL|DECL_PARAM)) ){
 			ex( "Identifier '"+sem_decl->name+"' may not be used like this" );
 		}
@@ -110,10 +113,11 @@ TNode *ArrayVarNode::translate( Codegen *g ){
 			TNode *s=mem( add( global( "_a"+ident ),iconst( scaleBase+(k-1)*4 ) ) );
 			e=add( t,mul( e,s ) );
 		}
-		if( g->debug ){
-			TNode *s=mem( add( global( "_a"+ident ),iconst( scaleBase+k*4 ) ) );
-			t=jumpge( e,s,"__bbArrayBoundsEx" );
-		}else t=e;
+		// Bounds checks protect release builds too. The unsigned >= codegen
+		// also rejects negative indices before they can address memory before
+		// the array.
+		TNode *s=mem( add( global( "_a"+ident ),iconst( scaleBase+k*4 ) ) );
+		t=jumpge( e,s,"__bbArrayBoundsEx" );
 	}
 	TNode *arrayBase=mem( global( "_a"+ident ) );
 	arrayBase->valueKind=TVK_POINTER;
@@ -133,17 +137,29 @@ TNode *ArrayVarNode::translate( Codegen *g ){
 void FieldVarNode::semant( Environ *e ){
 	expr=expr->semant( e );
 	StructType *s=expr->sem_type->structType();
-	if( !s ) ex( "Variable must be a Type" );
+	if( !s ) ex( "Variable must be a Type (got "+expr->sem_type->name()+")" );
 	sem_field=s->fields->findDecl( ident );
 	if( !sem_field ) ex( "Type field not found" );
-	sem_type=sem_field->type;
+	sem_type=sem_field->type==Type::inferred_type ? Type::int_type : sem_field->type;
+}
+
+bool FieldVarNode::hasInferredType() const{
+	return sem_field && sem_field->type==Type::inferred_type;
+}
+
+void FieldVarNode::inferType( Type *type ){
+	if( hasInferredType() && type ) sem_field->type=sem_type=type;
 }
 
 TNode *FieldVarNode::translate( Codegen *g ){
 	TNode *t=expr->translate( g );
-	if( g->debug ) t=jumpf( t,"__bbNullObjEx" );
+	// Null checks are safety guards, not debugger-only instrumentation.
+	t=jumpf( t,"__bbNullObjEx" );
 	t=mem( t );	t->valueKind=TVK_POINTER;
-	if( g->debug ) t=jumpf( t,"__bbNullObjEx" );
+	t=jumpf( t,"__bbNullObjEx" );
+	// Blitz objects store their user fields in the block referenced by
+	// BBObj::fields; the object header itself is not the field block.
+	t=mem( t );	t->valueKind=TVK_POINTER;
 	return add( t,iconst( sem_field->offset ) );
 }
 
@@ -152,6 +168,14 @@ TNode *FieldVarNode::translate( Codegen *g ){
 ////////////////
 void VectorVarNode::semant( Environ *e ){
 	expr=expr->semant( e );
+	if( ListType *list=expr->sem_type->listType() ){
+		if( exprs->size()!=1 ) ex( "List<T> index requires one subscript" );
+		exprs->semant(e);
+		exprs->castTo(Type::int_type,e);
+		vec_type=0;
+		sem_type=list->elementType;
+		return;
+	}
 	vec_type=expr->sem_type->vectorType();
 	if( !vec_type ) ex( "Variable must be a Blitz array" );
 	if( vec_type->sizes.size()!=exprs->size() ) ex( "Incorrect number of subscripts" );
@@ -159,7 +183,7 @@ void VectorVarNode::semant( Environ *e ){
 	exprs->castTo( Type::int_type,e );
 	for( int k=0;k<exprs->size();++k ){
 		if( ConstNode *t=exprs->exprs[k]->constNode() ){
-			if( t->intValue()>=vec_type->sizes[k] ){
+			if( t->intValue()<0 || t->intValue()>=vec_type->sizes[k] ){
 				ex( "Blitz array subscript out of range" );
 			}
 		}
@@ -168,6 +192,12 @@ void VectorVarNode::semant( Environ *e ){
 }
 
 TNode *VectorVarNode::translate( Codegen *g ){
+	if( ListType *list=expr->sem_type->listType() ){
+		(void)list;
+		TNode *value=call("__bbListAt",expr->translate(g),exprs->exprs[0]->translate(g));
+		value->valueKind=TVK_POINTER;
+		return value;
+	}
 	int sz=4;
 #ifdef _WIN64
 	Type *elementType=vec_type->elementType;
@@ -182,9 +212,7 @@ TNode *VectorVarNode::translate( Codegen *g ){
 			p=iconst( t->intValue() * sz );
 		}else{
 			p=e->translate( g );
-			if( g->debug ){
-				p=jumpge( p,iconst( vec_type->sizes[k] ),"__bbVecBoundsEx" );
-			}
+			p=jumpge( p,iconst( vec_type->sizes[k] ),"__bbVecBoundsEx" );
 			p=mul( p,iconst( sz ) );
 		}
 		sz=sz*vec_type->sizes[k];

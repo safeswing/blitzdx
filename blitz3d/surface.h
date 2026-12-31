@@ -17,7 +17,8 @@ public:
 		float bone_weights[MAX_SURFACE_BONES];
 
 		Vertex():color(~0){
-			bone_bones[0]=255;
+			memset(bone_bones,255,sizeof(bone_bones));
+			memset(bone_weights,0,sizeof(bone_weights));
 			memset(tex_coords,0,sizeof(tex_coords)); 
 		}
 		
