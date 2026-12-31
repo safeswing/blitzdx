@@ -28,7 +28,7 @@ such as DX12, Visual Editors, Rewriting GUI (MFC), x86 to x64, and most importan
 ![Alt text](helpimage.png)
 ![Alt text](helpimage1.png)
 
-*(Looking for the original Blitz3D? Grab the prebuilt version from Releases Github or the Live website)*
+*(Looking for the original BlitzDX? Grab the prebuilt version from Releases Github or the Live website)*
 
 ## Steps to Build
 1. Open `blitz3dx.sln` in Visual Studio 2026.
