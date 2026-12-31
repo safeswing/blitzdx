@@ -1,6 +1,6 @@
 ## BlitzDX.
 
-![Alt text](2026_12_30_170149.png)
+![Alt text](blitzdxlogo3.png)
 
 
 Some Basic Information about BlitzDX.
