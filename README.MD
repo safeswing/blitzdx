@@ -1,6 +1,6 @@
 ## BlitzDX.
 
-![Architecture Diagram](./images/2026_12_30_135638.png)
+![Architecture Diagram](./images/2026_12_30_170149.png)
 
 
 Some Basic Information about BlitzDX.
