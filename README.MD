@@ -36,7 +36,7 @@ such as DX12, Visual Editors, Rewriting GUI (MFC), x86 to x64, and most importan
 3. Your output files will be in `_release` and `_release/bin`. You can safely delete the `.pdb`, `.ilk`, and `.pch` files.
 4. **FMOD Runtime:** This build uses the dynamic version of the FMOD audio library. When redistributing programs built with BlitzDX, include `fmod.dll` (from `_runtime/bin`) in the same directory as your program's executable *(subject to FMOD's own licensing terms)*.
 5. You can also build the **Debug** configuration (tested and working).
-
+6. it does not use fmod 375, it is just kept old name. it uses modern fmod 2.4.0 or 2.0.4 somehting.
 ---
 
 ## License
