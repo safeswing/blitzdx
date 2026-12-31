@@ -25,6 +25,8 @@ such as DX12, Visual Editors, Rewriting GUI (MFC), x86 to x64, and most importan
 * Visual Studio Community 2022–2026 with **"Desktop development with C++"**, **"MFC and ATL support"**, and *(optional)* **"ASP.NET and web development"**.
 *(Hyper specifically i used v14.51 MFC/ATL Tools, and v145 build tools/similar)*
 
+![Alt text](helpimage.png)
+![Alt text](helpimage1.png)
 
 *(Looking for the original Blitz3D? Grab the prebuilt version from Releases Github or the Live website)*
 
