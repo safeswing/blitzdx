@@ -1,9 +1,9 @@
-## BlitzDX.
+## BlitzUltra.
 
 ![Alt text](blitzdxlogo3.png)
 
 
-Some Basic Information about BlitzDX.
+Some Basic Information about BlitzUltra.
 We are aiming to modernize the engine, and overrall compete in the modern engines.
 such as DX12, Visual Editors, Rewriting GUI (MFC), x86 to x64, and most important that i think is, BlitzBasic Language programming.
 
@@ -20,7 +20,7 @@ such as DX12, Visual Editors, Rewriting GUI (MFC), x86 to x64, and most importan
 
 
 
-# BlitzDX source release (based on Blitz3D by Blitz Research).
+# BlitzUltra source release (based on Blitz3D by Blitz Research).
 
 ## Requirements
 * Visual Studio Community 2022–2026 with **"Desktop development with C++"**, **"MFC and ATL support"**, and *(optional)* **"ASP.NET and web development"**.
@@ -42,17 +42,17 @@ such as DX12, Visual Editors, Rewriting GUI (MFC), x86 to x64, and most importan
 
 ## License
 
-BlitzDX is released under the **PolyForm Noncommercial License 1.0.0** with a **Game Distribution Exception**, while original Blitz3D components remain under the **zlib/libpng** license.
+BlitzUltra is released under the **PolyForm Noncommercial License 1.0.0** with a **Game Distribution Exception**, while original Blitz3D components remain under the **zlib/libpng** license.
 
 Required Notice: Copyright (c) 2026 Safeswing. Based on Blitz3D by Mark Sibly / Blitz Research.
 
 GAME DISTRIBUTION EXCEPTION
 As a special exception to the PolyForm Noncommercial License 1.0.0 below, you may 
-use BlitzDX to develop, build, distribute, and commercially sell standalone video 
+use BlitzUltra to develop, build, distribute, and commercially sell standalone video 
 games and interactive applications ("Compiled Applications") with zero royalties or 
 revenue cuts, subject to the following conditions:
 
-1. No Reselling the Engine: You may not distribute or sell the BlitzDX compiler, 
+1. No Reselling the Engine: You may not distribute or sell the BlitzUltra compiler, 
    IDE, runtime source code, or standalone engine tools as a commercial product 
    or service.
 2. Credit Required: You must include the Required Notice above in your application's 
