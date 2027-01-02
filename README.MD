@@ -15,6 +15,7 @@ such as DX12, Visual Editors, Rewriting GUI (MFC), x86 to x64, and most importan
 6. UI Visual: Planned to add inspector, project, viewport, hierarchy
 7. Team: Safeswing only. Unityzz testing private builds, helping some few coding and ideas.
 8. Goal: Currently we are converting Vanilla SCP:CB to match our fork engine, v26.2. 
+10. Cash: Spent ROUGH 2000TMT+ 
 
 
 
@@ -65,3 +66,5 @@ revenue cuts, subject to the following conditions:
 
 ### Original Blitz3D License (zlib/libpng)
 Copyright (c) 2013 Blitz Research Ltd. Provided 'as-is' without warranty, permitting free use and modification provided original authorship is not misrepresented and notices are retained.
+
+(With help of GPT)
